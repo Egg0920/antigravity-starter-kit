@@ -14,6 +14,7 @@
     "git:status": "node scripts/git-sync.mjs",
     "test:prod": "node scripts/load-and-smoke-test.mjs",
     "verify:rwd": "node scripts/verify-cross-platform.mjs",
-    "backup:db": "node scripts/backup-sqlite.mjs"
+    "backup:db": "node scripts/backup-sqlite.mjs",
+    "new:project": "node scripts/new-project.mjs"
   }
 }

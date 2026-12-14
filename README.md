@@ -45,10 +45,10 @@ npm run git:status     # 一次盤點主倉與所有子專案 Git 狀態
 
 | 檔案 | 適用情境 | 核心內容 |
 | :--- | :--- | :--- |
-| `DB_AND_API_STANDARDS.md` | 修改 SQLite Schema 或公開 API | WAL / `busy_timeout` / `UNIQUE` 交易保護、Zod 邊界驗證、限流與隔離測試 |
+| `DB_AND_API_STANDARDS.md` | 修改 SQLite Schema 或公開 API | WAL / `busy_timeout` / `UNIQUE` 交易保護、Zod 邊界驗證、限流、隔離測試與後台 Telegram OTP 雙因素驗證 |
 | `FRONTEND_PERF_BUDGET.md` | 開發前台頁面、互動動畫或反爬蟲 | 首屏 JS < 250KB、三檔自適應畫質、極端視口 RWD、Draw Call 預算、反爬蟲與蜜罐 |
 | `COMPLIANCE_AND_A11Y_CHECKLIST.md` | 公開產品上線前合規驗收 | 隱私權與條款頁、一鍵清除本機資料、反暗黑模式、WCAG 2.1 AA 無障礙 20 項檢核 |
-| `NEW_PROJECT_BASELINE.md` | 初始化新正式專案 | `/api/health`、500 異常上報、`standalone` 瘦身容器、`--max-instances 1` |
+| `NEW_PROJECT_BASELINE.md` | 初始化新正式專案 | `/api/health`、500 異常上報、錯誤邊界與降級、技術 SEO 與一鍵開新專案腳手架 |
 | `M4_RESOURCE_AND_CONCURRENCY.md` | 16GB 記憶體本機多專案開發 | 單一平行 `build` 上限、Dev Server 數量控制、孤兒程序清理 |
 | `OPS_AND_QUEUE_PROTOCOL.md` | 維運巡檢、發版與夜間排單 | 狀態巡檢、雙軌自癒閉環、斷點佇列續跑規格 |
 
@@ -67,6 +67,7 @@ npm run git:status     # 一次盤點主倉與所有子專案 Git 狀態
 | `npm run test:prod` | 零依賴冒煙測試與階梯式高併發壓測（支援 `-- --project=<名>`、`-- --url=<URL>`、`-- --stages=10,30,50`） |
 | `npm run verify:rwd` | Playwright 跨瀏覽器（Chromium / WebKit / Firefox）、5 大極端視口與 Slow 3G 弱網驗收（需本機安裝 Playwright） |
 | `npm run backup:db` | 動態掃描 `workspace-registry.json` 中 `active-*` 專案的 SQLite 資料庫並執行 WAL 安全線上備份（預設保留 7 天） |
+| `npm run new:project -- <name> --port=<port>` | 一鍵生成符合效能、錯誤邊界、反爬蟲、合規與技術 SEO 基線的 Next.js 15 新專案骨架並自動註冊（支援 `--dry-run`） |
 
 ---
 
@@ -90,7 +91,8 @@ antigravity-starter-kit/
 │   ├── git-sync.mjs                       # 多倉 Git 狀態盤點
 │   ├── load-and-smoke-test.mjs            # 零依賴冒煙與階梯式壓測
 │   ├── verify-cross-platform.mjs          # 跨瀏覽器、極端視口與 Slow 3G 驗收
-│   └── backup-sqlite.mjs                  # 現役專案 SQLite 安全線上備份（含過期清理）
+│   ├── backup-sqlite.mjs                  # 現役專案 SQLite 安全線上備份（含過期清理）
+│   └── new-project.mjs                    # 一鍵生成 Next.js 15 標準新專案骨架與自動註冊
 └── templates/
     └── frontend/
         └── PerformanceGovernor.ts         # 裝置效能分級與動態 FPS 降級控制器
