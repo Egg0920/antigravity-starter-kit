@@ -24,3 +24,8 @@
 | 新增／修改共用自動化腳本（`npm run ...`／CLI 指令） | 同步更新 `package.json` 與對應 `docs/rules/*.md` | **必同步**：結案須輸出完整替換 Markdown 區塊（對應第 3 節常用 CLI 指令） |
 | 新增專案或變更 Port／網域／發布狀態／分級 | 同步更新 `workspace-registry.json`、`release-status.json` 與 `docs/ARCHITECTURE_AND_WORKFLOW.md` | **必同步**：結案須輸出完整替換 Markdown 區塊（對應第 1 節專案地圖與分級） |
 | 新增／變更硬性技術門檻（效能、安全、DB、合規）或全局架構／技術棧 | 同步更新對應 `docs/rules/*.md`、`GEMINI.md` 與 `docs/ARCHITECTURE_AND_WORKFLOW.md` | **必同步**：結案須輸出完整替換 Markdown 區塊（對應第 1／2／4 節架構、技術棧與規範門檻） |
+
+## 5. 終端機自動核准白名單（Auto-Approve）規範
+- **設定檔位置**：工作區層級 `<WORKSPACE_ROOT>/.vscode/settings.json` 優先級高於使用者層級 `~/Library/Application Support/Antigravity/User/settings.json`，所有日常開發白名單以工作區設定為準。
+- **允許自動執行（`true`）**：唯讀檢查（`ls`、`cat`、`head`、`tail`、`file`、`wc`、`pwd`、`which`、`grep`、`find`、`rg`）、日常 Git 操作（`git status`/`diff`/`log`/`show`/`branch`/`add`/`commit`/`push`）、建置與驗證（`npm run build`/`lint`/`verify`/`ops:status`/`audit:all`/`git:status`、`npm test`、`npx tsc`）及指定維運腳本。
+- **強制人工確認（`false`）**：嚴禁將 `rm -rf`、`git push --force`、`git reset --hard`、`gcloud run deploy`、`kill`、`pkill` 及未列管之泛用執行器（`bash`、`sh`、`node`、`python3`、`npx`、`curl`）納入自動核准；另含管線（`|`）或複合運算符（`&&`）之指令若觸發前綴比對失敗，仍需人工確認或拆分為單一指令執行。
