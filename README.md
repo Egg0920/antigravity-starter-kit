@@ -66,6 +66,7 @@ npm run git:status     # 一次盤點主倉與所有子專案 Git 狀態
 | `npm run git:status` | 盤點工作區與所有 `active-*` 子專案的分支、未提交筆數與可清理 `hotfix/*` 分支 |
 | `npm run test:prod` | 零依賴冒煙測試與階梯式高併發壓測（支援 `-- --project=<名>`、`-- --url=<URL>`、`-- --stages=10,30,50`） |
 | `npm run verify:rwd` | Playwright 跨瀏覽器（Chromium / WebKit / Firefox）、5 大極端視口與 Slow 3G 弱網驗收（需本機安裝 Playwright） |
+| `npm run backup:db` | 動態掃描 `workspace-registry.json` 中 `active-*` 專案的 SQLite 資料庫並執行 WAL 安全線上備份（預設保留 7 天） |
 
 ---
 
@@ -88,7 +89,8 @@ antigravity-starter-kit/
 │   ├── audit-projects.mjs                 # 跨專案環境與型別巡檢
 │   ├── git-sync.mjs                       # 多倉 Git 狀態盤點
 │   ├── load-and-smoke-test.mjs            # 零依賴冒煙與階梯式壓測
-│   └── verify-cross-platform.mjs          # 跨瀏覽器、極端視口與 Slow 3G 驗收
+│   ├── verify-cross-platform.mjs          # 跨瀏覽器、極端視口與 Slow 3G 驗收
+│   └── backup-sqlite.mjs                  # 現役專案 SQLite 安全線上備份（含過期清理）
 └── templates/
     └── frontend/
         └── PerformanceGovernor.ts         # 裝置效能分級與動態 FPS 降級控制器
