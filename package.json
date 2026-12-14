@@ -1,0 +1,21 @@
+{
+  "name": "antigravity-starter-kit",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Antigravity 全端多專案協作與零 Token 本地自動化維運 Starter Kit",
+  "scripts": {
+    "setup": "node scripts/setup.mjs",
+    "ops": "node scripts/ops.mjs",
+    "ops:status": "node scripts/ops.mjs status",
+    "ops:incidents": "node scripts/ops.mjs incidents",
+    "ops:clean": "node scripts/ops.mjs clean",
+    "audit:all": "node scripts/audit-projects.mjs",
+    "git:status": "node scripts/git-sync.mjs",
+    "test:prod": "node scripts/load-and-smoke-test.mjs",
+    "verify:rwd": "node scripts/verify-cross-platform.mjs"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

@@ -1,0 +1,35 @@
+# 系統與編輯器設定
+.DS_Store
+.vscode/
+.idea/
+
+# 環境變數與本機實例設定（請由 npm run setup 依範本產生）
+.env
+.env.local
+.env.*.local
+workspace-registry.json
+
+# SQLite 資料庫與日誌（嚴禁提交至版控）
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+
+# 本機執行期狀態檔與動態日誌
+.auto-heal-state.json
+*.bak
+.dist.last_good
+.dist.last_good/
+*.tmp
+*.tmp.*
+logs/
+*.log
+task-queue/
+
+# 依賴與建置產物
+node_modules/
+.next/
+dist/
+build/
+coverage/

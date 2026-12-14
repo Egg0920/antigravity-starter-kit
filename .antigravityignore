@@ -1,0 +1,9 @@
+node_modules/
+.next/
+dist/
+build/
+.git/
+coverage/
+*.log
+logs/
+archived/
