@@ -87,6 +87,8 @@ function buildSkeletonFiles(projectName, port) {
           build: 'next build',
           start: `next start -p ${port}`,
           lint: 'next lint',
+          verify: `node ../scripts/verify-layered.mjs --project=${projectName}`,
+          'verify:full': `node ../scripts/verify-layered.mjs --full --project=${projectName}`,
         },
         dependencies: {
           next: '^15.3.0',
