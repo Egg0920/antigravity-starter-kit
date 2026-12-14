@@ -14,3 +14,13 @@
 ## 3. 夜間無人值守自動續跑佇列
 - 遇配額不足須中斷時，將剩餘步驟、目標檔案與驗收指令原子寫入 `<WORKSPACE_ROOT>/task-queue/pending.json`（欄位：`id`、`title`、`projectPath`、`targetModel`、`prompt`、`createdAt`、`status: "pending"`、`retryCount: 0`、`lastError: ""`、`finishedAt: null`）。
 - 使用者要求「排入佇列、暫不執行」時，僅寫入 `pending.json` 即結束，交由排程佇列執行器（FIFO）自動續跑。
+
+## 4. 規格變更同步檢核表（Spec-to-Doc Mapping 與雙向文件同步機制）
+凡觸發以下任一異動，須於同一個任務回合內同步更新對應本機規範與文件，嚴禁事後補件；若異動涉及全局架構、規格、CLI 指令、技術棧或硬性門檻，結案時**必須主動輸出「可直接複製貼回外部 AI 筆記本（跨視窗協作與系統架構交接摘要，對應第 1～4 節）」的完整替換 Markdown 區塊**，確保外部規劃 AI 的記憶與本機 100% 同步。若本次任務無任何規格／文件需異動，須於結案摘要明確註記「無規範文件需同步」：
+
+| 觸發條件 | 對應必改本機文件 | 外部 AI 筆記本交接摘要同步（對應第 1～4 節） |
+| :--- | :--- | :--- |
+| 新增／修改通知機器人指令或服務 | 同步更新 `<bot-project>/docs/overview.md` | 若異動全局維運或常用指令，結案須輸出對應替換 Markdown 區塊（第 2／3 節） |
+| 新增／修改共用自動化腳本（`npm run ...`／CLI 指令） | 同步更新 `package.json` 與對應 `docs/rules/*.md` | **必同步**：結案須輸出完整替換 Markdown 區塊（對應第 3 節常用 CLI 指令） |
+| 新增專案或變更 Port／網域／發布狀態／分級 | 同步更新 `workspace-registry.json`、`release-status.json` 與 `docs/ARCHITECTURE_AND_WORKFLOW.md` | **必同步**：結案須輸出完整替換 Markdown 區塊（對應第 1 節專案地圖與分級） |
+| 新增／變更硬性技術門檻（效能、安全、DB、合規）或全局架構／技術棧 | 同步更新對應 `docs/rules/*.md`、`GEMINI.md` 與 `docs/ARCHITECTURE_AND_WORKFLOW.md` | **必同步**：結案須輸出完整替換 Markdown 區塊（對應第 1／2／4 節架構、技術棧與規範門檻） |
