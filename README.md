@@ -83,6 +83,7 @@ antigravity-starter-kit/
 ├── package.json                           # 零 Token CLI 總控入口
 ├── README.md                              # 說明文件
 ├── docs/
+│   ├── AI_CONTEXT_HANDOFF.md              # 跨視窗與外部 AI 協作交接摘要範本
 │   └── rules/                             # 6 份按需載入模組化規範
 ├── scripts/
 │   ├── setup.mjs                          # 一鍵初始化腳本
