@@ -25,14 +25,14 @@ export interface QualityProfile {
   enableMotionBlur: boolean;
   /** 是否啟用全螢幕 backdrop-blur */
   enableBackdropBlur: boolean;
-  /** 是否啟用大獎旋轉放射光芒（Sunburst ADD 混合） */
+  /** 是否啟用放射光束疊加特效 */
   enableSunburst: boolean;
-  /** 是否啟用高頻折線電弧特效 */
+  /** 是否啟用高頻折線光效 */
   enableElectricArcs: boolean;
   /** 是否啟用 3D 場景即時陰影與反鋸齒 */
   enable3DShadows: boolean;
   /** 粒子是否使用徑向漸層（lite 改純色避免每幀建立 Gradient） */
-  enableCoinGradient: boolean;
+  enableParticleGradient: boolean;
 }
 
 export const QUALITY_PROFILES: Record<QualityTier, QualityProfile> = {
@@ -46,7 +46,7 @@ export const QUALITY_PROFILES: Record<QualityTier, QualityProfile> = {
     enableSunburst: true,
     enableElectricArcs: true,
     enable3DShadows: true,
-    enableCoinGradient: true,
+    enableParticleGradient: true,
   },
   balanced: {
     tier: 'balanced',
@@ -58,7 +58,7 @@ export const QUALITY_PROFILES: Record<QualityTier, QualityProfile> = {
     enableSunburst: true,
     enableElectricArcs: true,
     enable3DShadows: true,
-    enableCoinGradient: true,
+    enableParticleGradient: true,
   },
   lite: {
     tier: 'lite',
@@ -70,7 +70,7 @@ export const QUALITY_PROFILES: Record<QualityTier, QualityProfile> = {
     enableSunburst: false,
     enableElectricArcs: false,
     enable3DShadows: false,
-    enableCoinGradient: false,
+    enableParticleGradient: false,
   },
 };
 
@@ -97,7 +97,7 @@ function detectHardwareCeiling(): QualityTier {
   const mem = typeof nav.deviceMemory === 'number' ? nav.deviceMemory : undefined;
   const cores = typeof nav.hardwareConcurrency === 'number' ? nav.hardwareConcurrency : undefined;
 
-  // 裝置記憶體 <= 4GB 直接鎖定 lite 檔位（2021 年後入門／中階機記憶體保護）
+  // 裝置記憶體 <= 4GB 直接鎖定 lite 檔位（入門／中階機記憶體保護）
   if (mem !== undefined && mem <= 4) {
     return 'lite';
   }

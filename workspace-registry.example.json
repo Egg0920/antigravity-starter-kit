@@ -1,54 +1,45 @@
 {
   "version": "1.0.0",
+  "workspaceRoot": "<WORKSPACE_ROOT>",
   "defaultRegion": "asia-east1",
+  "launchdPrefix": "com.example.",
   "projects": [
     {
-      "name": "web-app",
-      "path": "./web-app",
+      "name": "sample-web-app",
+      "path": "./sample-web-app",
       "tier": "active-cloud",
       "runtimeType": "cloud-run",
       "port": 3000,
       "healthPath": "/api/health",
-      "cloudRunService": "web-app",
+      "prodUrl": "http://127.0.0.1:3000",
+      "sampleRoute": "/",
+      "cloudRunService": "sample-web-app",
       "region": "asia-east1",
-      "prodUrl": "https://web-app.example.com",
       "localReadyOnly": true,
       "checks": [
         { "name": "GET /", "method": "GET", "path": "/", "expectStatus": 200 },
         { "name": "GET /api/health", "method": "GET", "path": "/api/health", "expectStatus": 200, "expectJsonOk": true }
       ],
-      "description": "主要前台 Web 應用（Next.js + SQLite + Cloud Run）"
+      "description": "範例全端 Web 應用（Next.js + SQLite + Cloud Run）"
     },
     {
-      "name": "local-worker",
-      "path": "./local-worker",
+      "name": "sample-local-bot",
+      "path": "./sample-local-bot",
       "tier": "active-local",
       "runtimeType": "daemon",
       "port": 3100,
       "healthPath": "/health",
-      "cloudRunService": null,
-      "launchdLabel": "com.example.local-worker",
-      "description": "本機常駐背景服務或自動化排程機器人"
+      "launchdLabel": "com.example.local-bot",
+      "description": "範例本機常駐背景服務或自動化 Bot"
     },
     {
-      "name": "legacy-archive",
-      "path": "./legacy-archive",
+      "name": "legacy-archive-example",
+      "path": "./legacy-archive-example",
       "tier": "archived",
       "readOnly": true,
       "port": null,
       "healthPath": null,
-      "cloudRunService": null,
-      "description": "唯讀封存專案（嚴禁修改或部署）"
-    },
-    {
-      "name": "sandbox",
-      "path": "./sandbox",
-      "tier": "scratch",
-      "runtimeType": "scratch",
-      "port": null,
-      "healthPath": null,
-      "cloudRunService": null,
-      "description": "臨時實驗與沙盒測試區（不納入正式發版驗收）"
+      "description": "封存專案範例（唯讀，嚴禁修改或部署）"
     }
   ]
 }

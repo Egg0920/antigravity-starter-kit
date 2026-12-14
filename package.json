@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "Antigravity 全端多專案協作與零 Token 本地自動化維運 Starter Kit",
+  "description": "Antigravity 全端多專案協作範本（極簡常駐規則 + 按需模組規範 + 零 Token 本地維運 CLI）",
   "scripts": {
     "setup": "node scripts/setup.mjs",
     "ops": "node scripts/ops.mjs",
@@ -14,8 +14,5 @@
     "git:status": "node scripts/git-sync.mjs",
     "test:prod": "node scripts/load-and-smoke-test.mjs",
     "verify:rwd": "node scripts/verify-cross-platform.mjs"
-  },
-  "engines": {
-    "node": ">=20.0.0"
   }
 }

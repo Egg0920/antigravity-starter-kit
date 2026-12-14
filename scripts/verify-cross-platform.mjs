@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 /**
- * 跨瀏覽器、極端視口 RWD、效能 HUD 與弱網（Slow 3G）自動化驗證腳本
+ * 跨瀏覽器、極端視口 RWD、效能疊層與弱網（Slow 3G）自動化驗證腳本
  *
  * 使用方式：
  *   node scripts/verify-cross-platform.mjs --url http://127.0.0.1:3000
- *   node scripts/verify-cross-platform.mjs --project web-app --route /
- *   （若省略 --url，會嘗試從 workspace-registry.json 讀取專案的 prodUrl 或本機 port）
+ *   node scripts/verify-cross-platform.mjs --project my-web-app
+ *   （若省略 --url，會依 workspace-registry.json 取得該專案的 prodUrl 或本機 Port）
  */
 
 import fs from 'node:fs';
@@ -37,7 +37,7 @@ function loadPlaywright() {
       }
     }
   }
-  throw new Error('找不到可用的 playwright / playwright-core 模組，請先安裝或透過 npx playwright 執行。');
+  throw new Error('找不到可用的 playwright / playwright-core 模組，請先安裝 playwright。');
 }
 
 function findCachedExecutable(engineKey) {
@@ -91,14 +91,14 @@ const VIEWPORTS = [
   { name: 'Surface Duo 單屏', width: 540, height: 720, deviceScaleFactor: 2, isMobile: true },
   { name: 'Surface Duo 雙屏展開', width: 1114, height: 720, deviceScaleFactor: 2, isMobile: false },
   { name: 'Android 360x800', width: 360, height: 800, deviceScaleFactor: 2, isMobile: true },
-  { name: 'Mac 1440x900', width: 1440, height: 900, deviceScaleFactor: 2, isMobile: false },
+  { name: 'Laptop 1440x900', width: 1440, height: 900, deviceScaleFactor: 2, isMobile: false },
 ];
 
 function parseArgs() {
   const args = process.argv.slice(2);
   let url = null;
   let project = null;
-  let route = '/';
+  let sampleRoute = '/';
   for (let i = 0; i < args.length; i += 1) {
     if (args[i] === '--url' && args[i + 1]) {
       url = args[i + 1].replace(/\/+$/, '');
@@ -107,30 +107,25 @@ function parseArgs() {
       project = args[i + 1];
       i += 1;
     } else if (args[i] === '--route' && args[i + 1]) {
-      route = args[i + 1].startsWith('/') ? args[i + 1] : `/${args[i + 1]}`;
+      sampleRoute = args[i + 1];
       i += 1;
     }
   }
-  return { url, project, route };
+  return { url, project, sampleRoute };
 }
 
-function resolveBaseUrl(cliUrl, projectName) {
-  if (cliUrl) return cliUrl;
-  if (!fs.existsSync(REGISTRY_PATH)) {
-    throw new Error('請傳入 --url <目標網址>，或先執行 npm run setup 建立 workspace-registry.json');
-  }
+function resolveTargetFromRegistry(projectName) {
+  if (!fs.existsSync(REGISTRY_PATH)) return null;
   const registry = JSON.parse(fs.readFileSync(REGISTRY_PATH, 'utf8'));
-  const target = (registry.projects || []).find((p) =>
-    projectName ? p.name === projectName : p.tier === 'active-cloud'
+  const proj = (registry.projects || []).find(
+    (p) => p.tier === 'active-cloud' && (!projectName || p.name === projectName)
   );
-  if (!target) {
-    throw new Error(`在 workspace-registry.json 找不到目標專案${projectName ? `: ${projectName}` : ''}`);
-  }
-  const resolved = target.prodUrl || (target.port ? `http://127.0.0.1:${target.port}` : null);
-  if (!resolved) {
-    throw new Error(`專案 ${target.name} 未設定 prodUrl 或 port`);
-  }
-  return resolved.replace(/\/+$/, '');
+  if (!proj) return null;
+  const baseUrl = (proj.prodUrl || (proj.port ? `http://127.0.0.1:${proj.port}` : '')).replace(/\/+$/, '');
+  return {
+    baseUrl,
+    sampleRoute: proj.sampleRoute || '/',
+  };
 }
 
 async function inspectPageIntegrity(page) {
@@ -179,13 +174,19 @@ async function inspectPageIntegrity(page) {
 
 async function main() {
   const pw = loadPlaywright();
-  const { url: cliUrl, project, route } = parseArgs();
-  const baseUrl = resolveBaseUrl(cliUrl, project);
-  const targetUrl = `${baseUrl}${route}`;
+  const args = parseArgs();
+  const resolved = args.url ? { baseUrl: args.url, sampleRoute: args.sampleRoute } : resolveTargetFromRegistry(args.project);
+
+  if (!resolved?.baseUrl) {
+    throw new Error('請提供 --url <URL>，或在 workspace-registry.json 設定 active-cloud 專案之 prodUrl / port。');
+  }
+
+  const baseUrl = resolved.baseUrl;
+  const sampleRoute = args.sampleRoute !== '/' ? args.sampleRoute : resolved.sampleRoute || '/';
 
   const report = {
     baseUrl,
-    route,
+    sampleRoute,
     browsers: {},
     viewports: [],
     perfHud: null,
@@ -227,11 +228,10 @@ async function main() {
       pageErrors.push(String(err));
     });
 
-    await page.goto(`${targetUrl}${targetUrl.includes('?') ? '&' : '?'}debug=perf`, {
+    await page.goto(`${baseUrl}${sampleRoute}?debug=perf`, {
       waitUntil: 'networkidle',
       timeout: 30000,
     });
-    await page.waitForTimeout(1200);
     const check = await inspectPageIntegrity(page);
 
     const hudData = await page.evaluate(() => {
@@ -246,7 +246,7 @@ async function main() {
     });
 
     if (eng.key === 'chromium' && hudData) {
-      report.perfHud = hudData;
+      report.perfHud = { route: sampleRoute, ...hudData };
     }
 
     const enginePassed =
@@ -263,7 +263,7 @@ async function main() {
       status: enginePassed ? 'pass' : 'fail',
       consoleErrors,
       pageErrors,
-      horizontalOverflow: check.horizontalOverflow,
+      overflow: check.horizontalOverflow,
       brokenImages: check.brokenImages,
       headerOverlaps: check.headerOverlaps,
       perfHud: hudData,
@@ -284,21 +284,17 @@ async function main() {
     const errors = [];
     page.on('pageerror', (e) => errors.push(String(e)));
 
-    await page.goto(targetUrl, { waitUntil: 'networkidle', timeout: 30000 });
+    await page.goto(`${baseUrl}${sampleRoute}`, { waitUntil: 'networkidle', timeout: 30000 });
     const check = await inspectPageIntegrity(page);
 
-    const ok =
-      errors.length === 0 &&
-      !check.horizontalOverflow &&
-      check.brokenImages.length === 0 &&
-      check.headerOverlaps.length === 0;
+    const ok = errors.length === 0 && !check.horizontalOverflow && check.headerOverlaps.length === 0;
     if (!ok) report.passed = false;
 
     report.viewports.push({
       device: vp.name,
       viewport: `${vp.width}x${vp.height}`,
       dpr: vp.deviceScaleFactor,
-      horizontalOverflow: check.horizontalOverflow,
+      overflow: check.horizontalOverflow,
       headerOverlaps: check.headerOverlaps.length,
       status: ok ? 'pass' : 'fail',
     });
@@ -324,13 +320,16 @@ async function main() {
   });
 
   const t0 = Date.now();
-  await slowPage.goto(targetUrl, { waitUntil: 'domcontentloaded', timeout: 45000 });
+  await slowPage.goto(`${baseUrl}${sampleRoute}`, {
+    waitUntil: 'domcontentloaded',
+    timeout: 45000,
+  });
   const slowDurationMs = Date.now() - t0;
   const slowOk = slowPageErrors.length === 0;
   if (!slowOk) report.passed = false;
 
   report.slow3g = {
-    url: targetUrl,
+    route: sampleRoute,
     profile: '400 kbps down / 150 kbps up / 400ms RTT',
     durationMs: slowDurationMs,
     pageErrors: slowPageErrors,

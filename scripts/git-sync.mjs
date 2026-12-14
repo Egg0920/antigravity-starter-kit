@@ -32,12 +32,12 @@ function inspectRepo(label, dir) {
       .filter((b) => b.startsWith('hotfix/'));
 
     const badge = dirtyCount === 0 ? '🟢 clean' : `🟡 ${dirtyCount} 筆未提交`;
-    console.log(`- ${label.padEnd(22)} [${branch}] ${badge}`);
+    console.log(`- ${label.padEnd(24)} [${branch}] ${badge}`);
     if (mergedHotfix.length > 0) {
       console.log(`    🧹 可清理已合併分支: ${mergedHotfix.join(', ')}`);
     }
   } catch (err) {
-    console.log(`- ${label.padEnd(22)} ⚠️ 讀取失敗: ${err.message}`);
+    console.log(`- ${label.padEnd(24)} ⚠️ 讀取失敗: ${err.message}`);
   }
 }
 
@@ -45,11 +45,11 @@ console.log('=== 工作區與 Active 專案 Git 狀態 ===');
 inspectRepo('workspace (root)', ROOT);
 
 if (!fs.existsSync(REGISTRY_PATH)) {
-  console.log('⚠️ 找不到 workspace-registry.json，請先執行 npm run setup');
+  console.log('⚠️ 找不到 workspace-registry.json，請先執行 npm run setup。');
   process.exit(0);
 }
 
 const registry = JSON.parse(fs.readFileSync(REGISTRY_PATH, 'utf8'));
-for (const p of (registry.projects || []).filter((x) => String(x.tier || '').startsWith('active-'))) {
+for (const p of (registry.projects || []).filter((x) => x.tier?.startsWith('active-'))) {
   inspectRepo(p.name, path.resolve(ROOT, p.path || p.name));
 }

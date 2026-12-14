@@ -1,6 +1,6 @@
-# 本機多任務並行與資源控管規範（16GB RAM 基準）
+# Apple Silicon 16GB 多任務並行與資源控管規範
 
-針對 16GB 統一記憶體（如 Apple Silicon M 系列）本機開發環境，避免多專案同時建置、測試與背景服務搶佔記憶體導致系統交換（Swap）過高或 OOM。
+針對 16GB 統一記憶體本機開發環境（如 Apple Silicon M 系列筆電／桌機），避免多專案同時建置、測試與背景服務搶佔記憶體導致系統交換（Swap）過高或 OOM。
 
 ## 1. 並行任務上限
 - **Next.js / TypeScript 建置與檢查**：同一時間最多執行 **1 個** `npm run build` 或 `npx tsc --noEmit`，禁止多個專案同時平行 build。
@@ -13,4 +13,4 @@
 - **禁止全倉掃描**：嚴禁對 `node_modules/`、`.next/`、`dist/`、`build/`、`archived/` 進行搜尋或索引（已由 `.antigravityignore` 排除）。
 
 ## 3. 與工作區維運的搭配
-- 批次巡檢請優先使用零 Token CLI：`npm run ops:status`、`npm run audit:all`、`npm run git:status`，避免同時開多個互動式檢查。
+- 批次巡檢或檢查請優先使用零 Token CLI：`npm run ops:status`、`npm run audit:all`、`npm run git:status`，避免同時開多個互動式檢查。

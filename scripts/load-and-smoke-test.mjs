@@ -4,14 +4,13 @@
  *
  * 特色：
  * - 純 Node.js 原生 ESM（fetch + perf_hooks），零外部套件依賴
- * - 從工作區 workspace-registry.json 動態讀取目標專案、健康檢查端點與 prodUrl
- * - 支援自訂 `--target=<project|all>`、`--url=<baseUrl>`、`--stages=10,30,50`、`--duration=10`、`--json-out=<path>`
- * - 透過環境變數 `SMOKE_TEST_SECRET` 自動帶入 `x-smoke-test-key` 標頭，避免觸發限流誤殺
+ * - 從 workspace-registry.json 動態讀取目標專案、prodUrl（或本機 Port）與 checks 定義
+ * - 支援 `--project=<name>`、`--url=<url>`、`--stages=10,30,50`、`--duration=10`、`--json-out=<path>`
  *
  * 用法：
- *   npm run test:prod -- --target=all
- *   node scripts/load-and-smoke-test.mjs --target=web-app --stages=10,30 --duration=5
- *   node scripts/load-and-smoke-test.mjs --url=http://127.0.0.1:3000 --stages=10,20 --duration=5
+ *   npm run test:prod
+ *   node scripts/load-and-smoke-test.mjs --project=my-web-app
+ *   node scripts/load-and-smoke-test.mjs --url=http://127.0.0.1:3000 --stages=10,30 --duration=5
  */
 
 import fs from 'node:fs';
@@ -27,16 +26,17 @@ const SMOKE_TEST_KEY = process.env.SMOKE_TEST_SECRET?.trim() || '';
 
 function parseArgs(argv) {
   const opts = {
-    target: 'all',
+    project: null,
     url: null,
     stages: [10, 30, 50],
     durationSec: 10,
     jsonOut: null,
+    skipLoad: false,
   };
 
   for (const arg of argv) {
-    if (arg.startsWith('--target=')) {
-      opts.target = arg.slice('--target='.length).trim();
+    if (arg.startsWith('--project=')) {
+      opts.project = arg.slice('--project='.length).trim();
     } else if (arg.startsWith('--url=')) {
       opts.url = arg.slice('--url='.length).trim().replace(/\/+$/, '');
     } else if (arg.startsWith('--stages=')) {
@@ -51,9 +51,18 @@ function parseArgs(argv) {
       if (Number.isInteger(n) && n >= 3 && n <= 60) opts.durationSec = n;
     } else if (arg.startsWith('--json-out=')) {
       opts.jsonOut = arg.slice('--json-out='.length).trim();
+    } else if (arg === '--skip-load') {
+      opts.skipLoad = true;
     }
   }
   return opts;
+}
+
+function loadRegistry() {
+  if (!fs.existsSync(REGISTRY_PATH)) {
+    return { projects: [] };
+  }
+  return JSON.parse(fs.readFileSync(REGISTRY_PATH, 'utf8'));
 }
 
 function sleep(ms) {
@@ -116,7 +125,40 @@ async function timedFetch(url, options = {}) {
   }
 }
 
-async function runConcurrencyStage({ name, url, method = 'GET', headers, body, concurrency, durationSec, expectedStatuses = [200] }) {
+async function runSmokeChecks(baseUrl, checks) {
+  const results = [];
+  const list =
+    Array.isArray(checks) && checks.length > 0
+      ? checks
+      : [
+          { name: 'GET /', method: 'GET', path: '/', expectStatus: 200 },
+          { name: 'GET /api/health', method: 'GET', path: '/api/health', expectStatus: 200, expectJsonOk: true },
+        ];
+
+  for (const c of list) {
+    const res = await timedFetch(`${baseUrl}${c.path}`, { method: c.method || 'GET' });
+    let jsonOk = true;
+    if (c.expectJsonOk) {
+      try {
+        jsonOk = JSON.parse(res.text)?.ok === true;
+      } catch {
+        jsonOk = false;
+      }
+    }
+    const passed = res.ok && res.status === (c.expectStatus ?? 200) && jsonOk;
+    results.push({
+      name: c.name || `${c.method || 'GET'} ${c.path}`,
+      path: c.path,
+      passed,
+      status: res.status,
+      latencyMs: Number(res.latencyMs.toFixed(1)),
+      detail: passed ? `HTTP ${res.status}` : res.error || `預期 ${c.expectStatus ?? 200}，實際 ${res.status}`,
+    });
+  }
+  return results;
+}
+
+async function runConcurrencyStage({ name, url, method = 'GET', concurrency, durationSec, expectedStatuses = [200] }) {
   const latencies = [];
   const statusCounts = {};
   let networkErrors = 0;
@@ -129,7 +171,7 @@ async function runConcurrencyStage({ name, url, method = 'GET', headers, body, c
   const worker = async () => {
     while (performance.now() < endWall) {
       if (totalRequests >= 30 && networkErrors === totalRequests) break;
-      const res = await timedFetch(url, { method, headers, body, timeoutMs: REQUEST_TIMEOUT_MS });
+      const res = await timedFetch(url, { method, timeoutMs: REQUEST_TIMEOUT_MS });
       totalRequests += 1;
       latencies.push(res.latencyMs);
       if (!res.ok) {
@@ -145,17 +187,15 @@ async function runConcurrencyStage({ name, url, method = 'GET', headers, body, c
   await Promise.all(Array.from({ length: concurrency }, () => worker()));
   const elapsedSec = (performance.now() - startWall) / 1000;
   const rps = Number((totalRequests / elapsedSec).toFixed(2));
-  const stats = computeLatencyStats(latencies);
+  const latency = computeLatencyStats(latencies);
 
   let serverErrors = networkErrors;
-  let rateLimited = statusCounts['429'] || 0;
-  let nonExpectedNon429 = networkErrors;
-
   for (const [codeStr, count] of Object.entries(statusCounts)) {
     if (codeStr === 'NET_ERR') continue;
     const code = Number(codeStr);
-    if (code >= 500) serverErrors += count;
-    if (!expectedSet.has(code) && code !== 429) nonExpectedNon429 += count;
+    if (code >= 500 || (!expectedSet.has(code) && code !== 429)) {
+      serverErrors += count;
+    }
   }
 
   return {
@@ -164,143 +204,87 @@ async function runConcurrencyStage({ name, url, method = 'GET', headers, body, c
     durationSec: Number(elapsedSec.toFixed(2)),
     totalRequests,
     rps,
-    latency: stats,
+    latency,
     statusCounts,
-    rateLimited,
-    serverErrors,
-    serverErrorRatePct: totalRequests > 0 ? Number(((serverErrors / totalRequests) * 100).toFixed(2)) : 0,
-    overallErrorRatePct: totalRequests > 0 ? Number(((nonExpectedNon429 / totalRequests) * 100).toFixed(2)) : 0,
+    errorRatePct: totalRequests > 0 ? Number(((serverErrors / totalRequests) * 100).toFixed(2)) : 0,
   };
 }
 
 function resolveTargets(opts) {
   if (opts.url) {
-    return [
-      {
-        name: 'custom-url',
-        baseUrl: opts.url,
-        healthPath: '/api/health',
-        checks: [
-          { name: 'GET /', method: 'GET', path: '/', expectStatus: 200 },
-          { name: 'GET /api/health', method: 'GET', path: '/api/health', expectStatus: 200, expectJsonOk: true },
-        ],
-      },
-    ];
+    return [{ name: 'custom-url', baseUrl: opts.url, checks: null, healthPath: '/api/health' }];
   }
 
-  if (!fs.existsSync(REGISTRY_PATH)) {
-    console.error(`❌ 找不到 ${REGISTRY_PATH}，請先執行 npm run setup 或傳入 --url=http://127.0.0.1:3000`);
+  const registry = loadRegistry();
+  const candidates = (registry.projects || []).filter((p) => {
+    if (p.tier !== 'active-cloud') return false;
+    if (opts.project && p.name !== opts.project) return false;
+    return Boolean(p.prodUrl || p.port);
+  });
+
+  if (candidates.length === 0) {
+    console.error('❌ 找不到可測試的 active-cloud 專案。請傳入 --url=<URL> 或確認 workspace-registry.json 設定。');
     process.exit(1);
   }
 
-  const registry = JSON.parse(fs.readFileSync(REGISTRY_PATH, 'utf8'));
-  const candidates = (registry.projects || []).filter((p) => {
-    if (p.tier !== 'active-cloud') return false;
-    if (opts.target !== 'all' && p.name !== opts.target) return false;
-    return true;
-  });
-
-  return candidates.map((p) => {
-    const baseUrl = (p.prodUrl || (p.port ? `http://127.0.0.1:${p.port}` : '')).replace(/\/+$/, '');
-    return {
-      name: p.name,
-      baseUrl,
-      healthPath: p.healthPath || '/api/health',
-      checks:
-        Array.isArray(p.checks) && p.checks.length > 0
-          ? p.checks
-          : [
-              { name: 'GET /', method: 'GET', path: '/', expectStatus: 200 },
-              {
-                name: `GET ${p.healthPath || '/api/health'}`,
-                method: 'GET',
-                path: p.healthPath || '/api/health',
-                expectStatus: 200,
-                expectJsonOk: true,
-              },
-            ],
-    };
-  });
+  return candidates.map((p) => ({
+    name: p.name,
+    baseUrl: (p.prodUrl || `http://127.0.0.1:${p.port}`).replace(/\/+$/, ''),
+    checks: p.checks || null,
+    healthPath: p.healthPath || '/api/health',
+  }));
 }
 
 async function main() {
   const opts = parseArgs(process.argv.slice(2));
   const targets = resolveTargets(opts);
-
-  if (targets.length === 0) {
-    console.error(`❌ 找不到可測試的目標專案 (target=${opts.target})`);
-    process.exit(1);
-  }
-
   const report = {
-    startedAt: new Date().toISOString(),
-    options: opts,
-    results: [],
+    executedAt: new Date().toISOString(),
+    stages: opts.stages,
+    durationSec: opts.durationSec,
+    targets: [],
     passed: true,
   };
 
   for (const target of targets) {
-    if (!target.baseUrl) {
-      console.log(`⚠️ [${target.name}] 未設定 prodUrl 或 port，略過測試`);
-      continue;
-    }
-
     console.log(`\n========================================`);
     console.log(`🎯 測試目標: ${target.name} (${target.baseUrl})`);
     console.log(`========================================`);
 
-    // 1. 冒煙測試
-    const smokeResults = [];
-    for (const check of target.checks) {
-      const res = await timedFetch(`${target.baseUrl}${check.path}`, { method: check.method || 'GET' });
-      let jsonOk = true;
-      if (check.expectJsonOk) {
-        try {
-          jsonOk = JSON.parse(res.text)?.ok === true;
-        } catch {
-          jsonOk = false;
-        }
+    const smokeResults = await runSmokeChecks(target.baseUrl, target.checks);
+    for (const r of smokeResults) {
+      const icon = r.passed ? '✅' : '❌';
+      console.log(`  ${icon} ${r.name.padEnd(28)} ${r.detail} (${r.latencyMs}ms)`);
+      if (!r.passed) report.passed = false;
+    }
+
+    const loadResults = [];
+    if (!opts.skipLoad) {
+      const loadUrl = `${target.baseUrl}${target.healthPath}`;
+      console.log(`\n▶ 階梯式併發壓測: GET ${target.healthPath}`);
+      for (const concurrency of opts.stages) {
+        process.stdout.write(`  - Stage (${concurrency} 併發, ${opts.durationSec}s)... `);
+        const res = await runConcurrencyStage({
+          name: `GET ${target.healthPath}`,
+          url: loadUrl,
+          concurrency,
+          durationSec: opts.durationSec,
+          expectedStatuses: [200],
+        });
+        loadResults.push(res);
+        console.log(
+          `總請求=${res.totalRequests} | RPS=${res.rps} | P50=${res.latency.p50}ms | P95=${res.latency.p95}ms | Err=${res.errorRatePct}%`
+        );
+        if (res.errorRatePct > 1) report.passed = false;
+        await sleep(500);
       }
-      const passed = res.ok && res.status === (check.expectStatus ?? 200) && jsonOk;
-      if (!passed) report.passed = false;
-      smokeResults.push({
-        name: check.name,
-        passed,
-        status: res.status,
-        latencyMs: Number(res.latencyMs.toFixed(1)),
-        error: res.error,
-      });
-      const icon = passed ? '✅' : '❌';
-      console.log(`  ${icon} ${check.name.padEnd(24)} HTTP ${res.status} (${res.latencyMs.toFixed(1)}ms)`);
     }
 
-    // 2. 階梯式壓測（針對健康端點與首頁，不寫入資料庫）
-    const loadStages = [];
-    const loadUrl = `${target.baseUrl}${target.healthPath}`;
-    console.log(`\n▶ 階梯式壓測: GET ${target.healthPath}`);
-    for (const concurrency of opts.stages) {
-      process.stdout.write(`  - Stage (${concurrency} 併發, ${opts.durationSec}s)... `);
-      const stageRes = await runConcurrencyStage({
-        name: `GET ${target.healthPath}`,
-        url: loadUrl,
-        method: 'GET',
-        concurrency,
-        durationSec: opts.durationSec,
-        expectedStatuses: [200],
-      });
-      loadStages.push(stageRes);
-      if (stageRes.serverErrorRatePct > 1) report.passed = false;
-      console.log(
-        `請求=${stageRes.totalRequests} | RPS=${stageRes.rps} | P50=${stageRes.latency.p50}ms | P95=${stageRes.latency.p95}ms | 5xx=${stageRes.serverErrorRatePct}%`
-      );
-      await sleep(800);
-    }
-
-    report.results.push({
+    report.targets.push({
       name: target.name,
       baseUrl: target.baseUrl,
       smokeResults,
-      loadStages,
+      loadResults,
     });
   }
 
@@ -308,14 +292,12 @@ async function main() {
     const outPath = path.resolve(ROOT, opts.jsonOut);
     fs.mkdirSync(path.dirname(outPath), { recursive: true });
     fs.writeFileSync(outPath, JSON.stringify(report, null, 2));
-    console.log(`\n📄 測試報告已寫入: ${outPath}`);
+    console.log(`\n📄 已輸出報告至 ${outPath}`);
   }
 
   if (!report.passed) {
-    console.error('\n❌ 冒煙或壓測發現異常，請檢查上方輸出。');
-    process.exit(1);
+    process.exitCode = 1;
   }
-  console.log('\n✅ 所有冒煙與高併發壓測皆通過！');
 }
 
 main().catch((err) => {

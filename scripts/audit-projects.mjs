@@ -74,13 +74,14 @@ function checkGitDirty(projDir) {
 
 function main() {
   if (!fs.existsSync(REGISTRY_PATH)) {
-    console.error(`❌ 找不到 ${REGISTRY_PATH}，請先執行 npm run setup`);
+    console.error(`❌ 找不到 ${REGISTRY_PATH}，請先執行 npm run setup 生成本機設定檔。`);
     process.exit(1);
   }
+
   const targetName = process.argv[2];
   const registry = JSON.parse(fs.readFileSync(REGISTRY_PATH, 'utf8'));
   const projects = (registry.projects || []).filter(
-    (p) => String(p.tier || '').startsWith('active-') && (!targetName || p.name === targetName)
+    (p) => p.tier?.startsWith('active-') && (!targetName || p.name === targetName)
   );
 
   if (projects.length === 0) {
@@ -94,7 +95,7 @@ function main() {
   for (const p of projects) {
     const projDir = path.resolve(ROOT, p.path || p.name);
     if (!fs.existsSync(projDir)) {
-      console.log(`⚠️ ${p.name}: 目錄尚未建立 (${path.relative(ROOT, projDir)})`);
+      console.log(`⚪ ${p.name}: 目錄尚未建立 (${path.relative(ROOT, projDir)})`);
       continue;
     }
 
@@ -130,7 +131,7 @@ function main() {
     console.log('💡 提示：可將上方 ❌ 區塊直接貼給 AI 修復，無需讓 AI 全庫搜尋。');
     process.exit(1);
   }
-  console.log('✅ 所有受檢專案巡檢完成！');
+  console.log('✅ 所有受檢專案 TypeScript 皆通過！');
 }
 
 main();

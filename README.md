@@ -1,71 +1,95 @@
 # Antigravity Full-Stack Starter Kit
 
-一套專為 **AI 輔助多專案全端開發** 設計的開源工作區範本，整合精簡 AI 協作憲法、模組化工程規範、前端自適應效能控制器與零 Token 本地自動化維運 CLI。
+一套專為 AI 協作與多專案開發設計的全端工作區範本，整合**極簡常駐協作憲法（`GEMINI.md`）**、**按需載入模組化規範（`docs/rules/`）**、**前端自適應效能控制器**，以及**零 AI Token 消耗的本地維運與壓測 CLI**。
 
 ---
 
 ## 核心設計理念
 
-1. **極簡常駐 `GEMINI.md`（~3 KB）**：
-   只把最高優先鐵律（單一事實來源、禁改封存專案、禁 `--set-env-vars`）與三大寫碼護欄（假設透明化、極簡優先、外科手術修改）常駐於系統提示，避免長篇規範吃掉對話 Context 與干擾推論。
-2. **按需讀取 `docs/rules/`（模組化知識庫）**：
-   將資料庫安全、前端效能預算、極端視口 RWD、反爬蟲、20 項法務與無障礙（WCAG 2.1 AA）檢核、16GB 本機資源控管拆分為 6 份獨立規範，需要改該領域時再讀取，兼顧嚴謹度與 Token 效率。
-3. **零 Token 本地 CLI 維運**：
-   把環境變數 Key 比對、跨專案 TypeScript 巡檢、Git 分支狀態、Port 佔用檢查、高併發壓測與跨瀏覽器 RWD 驗證全部寫成原生 Node.js ESM 腳本——日常巡檢完全不消耗任何 AI 額度。
+1. **極簡常駐 `GEMINI.md`（省 Context、降雜訊）**
+   將最高優先的三大鐵律與寫碼護欄濃縮在約 3 KB 內的 `GEMINI.md`，避免每次對話都塞入數萬字規則而稀釋 AI 注意力。
+2. **按需載入 `docs/rules/`（精準對齊）**
+   把 DB/API 安全、前端效能預算、法務合規與 WCAG 2.1 AA 無障礙、本機資源控管、新專案基線拆成 6 份獨立規範，只在觸及對應任務時由 Agent 按需讀取。
+3. **零 Token 本地自動化 CLI（`scripts/`）**
+   用純 Node.js ESM 處理 Port 檢查、型別巡檢（`tsc --noEmit`）、`.env` 鍵名對帳、多倉 Git 狀態、跨瀏覽器 RWD / Slow 3G 驗收與階梯式併發壓測，把 AI 額度留給真正需要思考的架構與寫碼工作。
 
 ---
 
 ## 3 步驟快速套用指南
 
+### Step 1：Clone 並執行一鍵初始化
 ```bash
-# 1. Clone 範本並進入目錄（可改成你的工作區名稱）
-git clone <YOUR_REPO_URL> my-workspace
+git clone <your-repo-url> my-workspace
 cd my-workspace
-
-# 2. 執行一鍵初始化（自動產生 workspace-registry.json 與 .env，不覆蓋既有檔）
 npm run setup
-
-# 3. 編輯設定檔並驗證工作區狀態
-#    - 修改 workspace-registry.json 填入你的子專案目錄、Port 與正式環境網址
-#    - 修改 .env 填入本機開發環境變數
-npm run ops:status
-npm run git:status
 ```
+`npm run setup` 會自動從範本建立 `.env` 與 `workspace-registry.json`（若本機已存在則不會覆蓋），並建立 `logs/` 與 `backups/` 目錄。
+
+### Step 2：登記你的專案清單
+打開 `workspace-registry.json`，將你的子專案填入 `projects` 陣列：
+- `tier: "active-cloud"`：會部署上雲（如 Cloud Run）的 Web / API 服務，統一提供 `/api/health`
+- `tier: "active-local"`：本機常駐服務、排程爬蟲或 CLI 工具
+- `tier: "archived"`：封存唯讀專案（規則強制 AI 禁止修改或部署）
+
+### Step 3：驗證工作區與接入前端範本
+```bash
+npm run ops:status     # 檢查本機常駐服務與 Port 佔用
+npm run audit:all      # 檢查所有 active 專案的 TypeScript 型別與 .env 鍵名
+npm run git:status     # 一次盤點主倉與所有子專案 Git 狀態
+```
+若專案包含 Canvas / WebGL / 互動特效，可直接複製 `templates/frontend/PerformanceGovernor.ts` 到專案的 `src/lib/` 中，自動獲得三檔畫質分級（`high` / `balanced` / `lite`）、DPR 上限鎖定（`<= 2`）與動態 FPS 降級能力。
 
 ---
 
 ## 內建規範總覽（`docs/rules/`）
 
-| 規範檔案 | 適用情境 | 核心內容 |
+| 檔案 | 適用情境 | 核心內容 |
 | :--- | :--- | :--- |
-| [`GEMINI.md`](./GEMINI.md) | 全程常駐 | 三大鐵律、極簡／外科手術寫碼護欄、終端機與防幻覺紀律 |
-| [`DB_AND_API_STANDARDS.md`](./docs/rules/DB_AND_API_STANDARDS.md) | 改 DB / API | SQLite PRAGMA、單實例鎖、Zod 輸入邊界、Rate Limit 與原子寫入 |
-| [`FRONTEND_PERF_BUDGET.md`](./docs/rules/FRONTEND_PERF_BUDGET.md) | 改前端 / 互動 | First Load JS < 250KB、DPR 上限、極端視口 RWD、Slow 3G 容錯、反爬蟲蜜罐 |
-| [`COMPLIANCE_AND_A11Y_CHECKLIST.md`](./docs/rules/COMPLIANCE_AND_A11Y_CHECKLIST.md) | 公開上線前 | 20 項 GDPR / 消保法 / 反暗黑模式 / WCAG 2.1 AA 檢核點 |
-| [`M4_RESOURCE_AND_CONCURRENCY.md`](./docs/rules/M4_RESOURCE_AND_CONCURRENCY.md) | 16GB 本機開發 | 單 Build 鎖、Dev Server 上限、孤兒程序清理與 `.antigravityignore` |
-| [`NEW_PROJECT_BASELINE.md`](./docs/rules/NEW_PROJECT_BASELINE.md) | 新增正式專案 | `/api/health`、異常上報、Standalone 容器瘦身與成本熔斷 |
-| [`OPS_AND_QUEUE_PROTOCOL.md`](./docs/rules/OPS_AND_QUEUE_PROTOCOL.md) | 維運與排程 | 雙軌維運閉環概念、手動發版規範與夜間斷點續跑佇列 |
+| `DB_AND_API_STANDARDS.md` | 修改 SQLite Schema 或公開 API | WAL / `busy_timeout` / `UNIQUE` 交易保護、Zod 邊界驗證、限流與隔離測試 |
+| `FRONTEND_PERF_BUDGET.md` | 開發前台頁面、互動動畫或反爬蟲 | 首屏 JS < 250KB、三檔自適應畫質、極端視口 RWD、Draw Call 預算、反爬蟲與蜜罐 |
+| `COMPLIANCE_AND_A11Y_CHECKLIST.md` | 公開產品上線前合規驗收 | 隱私權與條款頁、一鍵清除本機資料、反暗黑模式、WCAG 2.1 AA 無障礙 20 項檢核 |
+| `NEW_PROJECT_BASELINE.md` | 初始化新正式專案 | `/api/health`、500 異常上報、`standalone` 瘦身容器、`--max-instances 1` |
+| `M4_RESOURCE_AND_CONCURRENCY.md` | 16GB 記憶體本機多專案開發 | 單一平行 `build` 上限、Dev Server 數量控制、孤兒程序清理 |
+| `OPS_AND_QUEUE_PROTOCOL.md` | 維運巡檢、發版與夜間排單 | 狀態巡檢、雙軌自癒閉環、斷點佇列續跑規格 |
 
 ---
 
-## 內建腳本與模板指令
+## 內建 CLI 指令總覽
 
 | 指令 | 說明 |
 | :--- | :--- |
-| `npm run setup` | 一鍵從範例檔建立 `workspace-registry.json`、`.env` 與必要目錄（不覆蓋既有檔案） |
-| `npm run ops:status` | 檢視已登記的 macOS LaunchAgent 狀態與各專案本機 Port 佔用 |
+| `npm run setup` | 由範本檔一鍵初始化 `.env`、`workspace-registry.json` 與 `logs/` |
+| `npm run ops:status` | 檢視本機 LaunchAgent 常駐服務與註冊專案 Port 佔用狀態 |
 | `npm run ops:incidents` | 精簡檢視 `logs/incident-queue.jsonl`（可加 `-- --clear-resolved` 清理已解決項目） |
-| `npm run ops:clean` | 清理 `.tmp` 暫存檔（加 `-- --ports` 可釋放 `active-cloud` 開發 Port） |
-| `npm run audit:all` | 掃描所有 `active-*` 專案的 `.env` 缺漏 Key（不印 Value）、`tsc --noEmit` 與 Git 狀態 |
-| `npm run git:status` | 一次總覽工作區與所有 `active-*` 子專案分支、未提交數與可清理 `hotfix/*` 分支 |
-| `npm run test:prod` | 零依賴冒煙與階梯式高併發壓測（支援 `-- --target=all`、`--url=`、`--stages=10,30`） |
-| `npm run verify:rwd` | Playwright 跨瀏覽器（Chromium/WebKit/Firefox）、極端視口 RWD 與 Slow 3G 驗證 |
-
-### 前端自適應效能控制器模板
-- [`templates/frontend/PerformanceGovernor.ts`](./templates/frontend/PerformanceGovernor.ts)：可直接複製至 Next.js / React 專案，提供硬體偵測（`deviceMemory`、`hardwareConcurrency`、`prefers-reduced-motion`）、動態 FPS 滑動視窗降檔（`high` → `balanced` → `lite`）與 DPR 上限鎖定。
+| `npm run ops:clean` | 清理 `.tmp` 暫存檔（可加 `-- --ports` 釋放殘留開發 Port） |
+| `npm run audit:all` | 跨專案檢查 `.env.example` vs `.env` 鍵名、`tsc --noEmit` 與 Git 狀態 |
+| `npm run git:status` | 盤點工作區與所有 `active-*` 子專案的分支、未提交筆數與可清理 `hotfix/*` 分支 |
+| `npm run test:prod` | 零依賴冒煙測試與階梯式高併發壓測（支援 `-- --project=<名>`、`-- --url=<URL>`、`-- --stages=10,30,50`） |
+| `npm run verify:rwd` | Playwright 跨瀏覽器（Chromium / WebKit / Firefox）、5 大極端視口與 Slow 3G 弱網驗收（需本機安裝 Playwright） |
 
 ---
 
-## 系統需求
-- Node.js `>= 20.0.0`（所有維運與壓測腳本皆採原生 ESM，零 `npm install` 依賴即可執行）
-- 如需執行 `npm run verify:rwd`，請確保本機已安裝 `playwright` 或 `playwright-core`
+## 專案結構
+
+```text
+antigravity-starter-kit/
+├── GEMINI.md                              # 極簡常駐協作憲法
+├── .antigravityignore                     # 索引排除清單（防掃描 node_modules / logs）
+├── .gitignore                             # 版控忽略清單（防誤傳 .env / .db / backups）
+├── .env.example                           # 通用環境變數鍵名範本
+├── workspace-registry.example.json        # 多專案單一事實來源範本
+├── package.json                           # 零 Token CLI 總控入口
+├── README.md                              # 說明文件
+├── docs/
+│   └── rules/                             # 6 份按需載入模組化規範
+├── scripts/
+│   ├── setup.mjs                          # 一鍵初始化腳本
+│   ├── ops.mjs                            # 統一維運總控 CLI
+│   ├── audit-projects.mjs                 # 跨專案環境與型別巡檢
+│   ├── git-sync.mjs                       # 多倉 Git 狀態盤點
+│   ├── load-and-smoke-test.mjs            # 零依賴冒煙與階梯式壓測
+│   └── verify-cross-platform.mjs          # 跨瀏覽器、極端視口與 Slow 3G 驗收
+└── templates/
+    └── frontend/
+        └── PerformanceGovernor.ts         # 裝置效能分級與動態 FPS 降級控制器
+```

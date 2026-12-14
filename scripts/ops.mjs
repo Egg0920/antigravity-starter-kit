@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 /**
  * 統一維運總控 CLI (0 Token)
- * 整合：launchd 服務狀態（macOS）、本機 Port 佔用、incident-queue 精簡檢視、暫存清理
+ * 整合：本機常駐服務狀態、本機 Port 佔用、incident-queue 精簡檢視、暫存清理
  *
  * 用法：
- *   node scripts/ops.mjs status          # 查看註冊的 LaunchAgent 與本機 Port 狀態
+ *   node scripts/ops.mjs status          # 查看本機服務與 Port 狀態
  *   node scripts/ops.mjs incidents       # 檢視精簡版異常佇列
- *   node scripts/ops.mjs clean           # 清理暫存檔（加 --ports 可釋放 active-cloud 開發 Port）
+ *   node scripts/ops.mjs clean           # 清理暫存檔（加 --ports 可釋放開發 Port）
  */
 
 import fs from 'node:fs';
@@ -19,7 +19,7 @@ const INCIDENT_QUEUE_PATH = path.join(ROOT, 'logs', 'incident-queue.jsonl');
 
 function loadRegistry() {
   if (!fs.existsSync(REGISTRY_PATH)) {
-    console.error(`❌ 找不到 ${REGISTRY_PATH}，請先執行 npm run setup`);
+    console.error(`❌ 找不到 ${REGISTRY_PATH}，請先執行 npm run setup 生成本機設定檔。`);
     process.exit(1);
   }
   return JSON.parse(fs.readFileSync(REGISTRY_PATH, 'utf8'));
@@ -27,8 +27,6 @@ function loadRegistry() {
 
 function cmdStatus() {
   const registry = loadRegistry();
-
-  // 從 workspace-registry.json 動態收集已註冊的 launchd label
   const registeredLabels = new Set();
   for (const p of registry.projects || []) {
     if (p.launchdLabel) registeredLabels.add(p.launchdLabel);
@@ -36,24 +34,26 @@ function cmdStatus() {
       for (const lbl of p.launchdLabels) registeredLabels.add(lbl);
     }
   }
+  const prefix = registry.launchdPrefix || '';
 
-  console.log('=== 1. 本機 LaunchAgent 服務狀態 (依 workspace-registry.json) ===');
-  if (process.platform !== 'darwin') {
-    console.log('  (非 macOS 環境，略過 launchctl 檢查)');
-  } else if (registeredLabels.size === 0) {
-    console.log('  (workspace-registry.json 尚未登記任何 launchdLabel)');
-  } else {
+  if (process.platform === 'darwin') {
+    console.log('=== 1. 本機 LaunchAgent 服務狀態 ===');
     try {
       const out = execFileSync('launchctl', ['list'], { encoding: 'utf8' });
-      const lines = out
-        .split('\n')
-        .filter((l) => [...registeredLabels].some((lbl) => l.includes(lbl)));
+      const lines = out.split('\n').filter((line) => {
+        const cols = line.trim().split(/\s+/);
+        const label = cols[2] || '';
+        if (!label) return false;
+        if (registeredLabels.has(label)) return true;
+        if (prefix && label.startsWith(prefix)) return true;
+        return false;
+      });
       if (lines.length === 0) {
-        console.log('  (無運行中或已載入的註冊 LaunchAgent)');
+        console.log('  (未偵測到註冊的 LaunchAgent 常駐服務)');
       } else {
         for (const line of lines) {
           const [pid, status, label] = line.trim().split(/\s+/);
-          const state = pid === '-' ? `待命/未運行 (exit=${status})` : `運行中 (PID=${pid})`;
+          const state = pid === '-' ? `未運行 (exit=${status})` : `運行中 (PID=${pid})`;
           console.log(`  - ${label.padEnd(36)} ${state}`);
         }
       }
@@ -65,9 +65,10 @@ function cmdStatus() {
   console.log('\n=== 2. 註冊專案本機 Port 佔用狀態 ===');
   const portProjects = (registry.projects || []).filter((p) => p.port && p.tier !== 'archived');
   if (portProjects.length === 0) {
-    console.log('  (無設定本機 Port 的活躍專案)');
+    console.log('  (workspace-registry.json 尚未設定帶 Port 的專案)');
     return;
   }
+
   for (const p of portProjects) {
     let listening = false;
     let pidInfo = '';
@@ -86,7 +87,7 @@ function cmdStatus() {
       listening = false;
     }
     const badge = listening ? `🟢 LISTEN ${pidInfo}` : '⚪ 空閒';
-    console.log(`  - :${String(p.port).padEnd(5)} ${p.name.padEnd(22)} ${badge}`);
+    console.log(`  - :${String(p.port).padEnd(5)} ${p.name.padEnd(24)} ${badge}`);
   }
 }
 
@@ -179,7 +180,7 @@ function printHelp() {
   node scripts/ops.mjs <command> [options]
 
 指令:
-  status                     查看註冊 LaunchAgent 與本機 Port 佔用狀態
+  status                     查看本機常駐服務與 Port 佔用狀態
   incidents                  精簡檢視 logs/incident-queue.jsonl
   incidents --clear-resolved 清除已解決 (resolved/fixed) 的異常紀錄
   clean                      清理暫存 .tmp 檔
