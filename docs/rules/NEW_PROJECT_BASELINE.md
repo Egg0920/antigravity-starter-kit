@@ -48,3 +48,18 @@
   - 主工作區執行 `npm run verify:full -- --project=<name>`（或於子專案內直接執行 `npm run verify:full`）。
   - 自動執行 `verify` → 避開已佔用 Port 背景啟動本機預覽服務並等待 `/api/health` 就緒 → 依序執行冒煙與併發壓測（`test:prod --url=...`）及跨視口弱網檢查（優先呼叫專案專屬 `verify:rwd`，無專屬腳本時使用主工作區通用 `scripts/verify-rwd.mjs`）→ 透過 `try / finally` 確保無論成功或失敗皆乾淨終止暫時啟動的預覽子行程（不誤殺既有服務）。
 - **既有線上發版狀態核對**：保留 `npm run verify:release`（及 `verify:dry`）對應 `scripts/verify-release.mjs`。
+
+## 8. 高訊噪比測試與驗證規範（High-Signal Testing & Audit Rules）
+- **新增／修改測試前的 4 題把關**：
+  1. 這個測試保護哪一個可觀察行為或公開契約（API／回傳值／狀態轉移）？
+  2. 哪一種真實退化（Regression）會讓它失敗？
+  3. 為什麼現有的 `tsc`、`build` 或既有測試抓不到這個問題？
+  4. 是否會迫使生產程式碼開出「無生產端呼叫者」的測試接縫（test-only seam）？
+- **禁寫垃圾測試模式（黑名單）**：
+  - 禁止斷言實作細節（如內部私有函式呼叫次數、內部暫存結構）而非外部可觀察行為。
+  - 禁止自我比較／寫死假陽性（mock-tautologies，例如 mock 自己寫的回傳值再斷言等於該值）。
+  - 禁止無斷言探針（只執行不驗證行為結果的低訊噪比樣板測試）。
+  - 禁止無生產端呼叫者的 test-only export 死碼（若需測試，應透過公開介面驗證）。
+- **測試修剪原則（Optimize for confidence, not line count）**：
+  - 修剪目標是「最大化回歸信心與執行訊噪比」，而非單純追求刪除行數。
+  - 執行測試瘦身時，須先設定明確的量化邊界（例如：「維持核心契約驗證全過，移除冗餘或重疊的實作細節測試」），確認驗證覆蓋不降級再行移除。

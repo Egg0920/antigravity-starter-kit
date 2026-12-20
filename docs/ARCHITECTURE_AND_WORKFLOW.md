@@ -20,7 +20,8 @@
   1. **假設透明化**：不盲目猜測需求；存在多種實作路徑時，直接採行最簡方案執行並於回覆開頭條列假設（僅在資訊缺失會導致無法執行或破壞資料時才停下詢問）。
   2. **極簡優先（Simplicity First）**：只寫解決當前問題的最少程式碼，禁止主動增加未要求的功能、過度抽象化或單次使用的包裝層。
   3. **外科手術修改（Surgical Changes）**：僅修改與任務直接相關的程式碼行，禁止順手重構、重新格式化無關檔案或清理既有未觸及的舊代碼。
-  4. **規格與文件同步（Doc-Sync on Change）**：凡涉架構變更、新增功能／指令、DB Schema 異動、新環境變數或新目錄建立，宣告完成（或重啟／收斂）前必同步更新 `docs/rules/*.md`、專案 `docs/overview.md` 或 `workspace-registry.json`；若異動影響全局架構、CLI 指令、技術棧或硬性門檻，結案時須一併輸出「可直接複製貼回外部 AI 筆記本（跨視窗協作與系統架構交接摘要，對應第 1～4 節）的完整替換 Markdown 區塊」（無需異動時，結案摘要須註記「無規範文件需同步」）。
+  4. **高訊噪比測試把關（Test Behavior, Not Implementation）**：僅針對可觀察契約新增或保留測試（須通過 4 題準入檢核），禁止斷言實作細節、自我比較假陽性、無斷言探針與無生產端呼叫者的 test-only export 死碼；測試瘦身以維持回歸信心為優先並設定量化邊界（細則詳見 `docs/rules/NEW_PROJECT_BASELINE.md` 第 8 節）。
+  5. **規格與文件同步（Doc-Sync on Change）**：凡涉架構變更、新增功能／指令、DB Schema 異動、新環境變數或新目錄建立，宣告完成（或重啟／收斂）前必同步更新 `docs/rules/*.md`、專案 `docs/overview.md` 或 `workspace-registry.json`；若異動影響全局架構、CLI 指令、技術棧或硬性門檻，結案時須一併輸出「可直接複製貼回外部 AI 筆記本（跨視窗協作與系統架構交接摘要，對應第 1～4 節）的完整替換 Markdown 區塊」（無需異動時，結案摘要須註記「無規範文件需同步」）。
 - **規格變更同步檢核表（Spec-to-Doc Mapping 與雙向文件同步機制，對齊 `docs/rules/OPS_AND_QUEUE_PROTOCOL.md`）**：
   | 觸發條件 | 對應必改本機文件 | 外部 AI 筆記本交接摘要同步（對應第 1～4 節） |
   | :--- | :--- | :--- |
@@ -28,3 +29,12 @@
   | 新增／修改共用自動化腳本（`npm run ...`／CLI 指令） | 同步更新 `package.json` 與對應 `docs/rules/*.md` | **必同步**：結案須輸出完整替換 Markdown 區塊（對應第 3 節常用 CLI 指令） |
   | 新增專案或變更 Port／網域／發布狀態／分級 | 同步更新 `workspace-registry.json`、`release-status.json` 與 `docs/ARCHITECTURE_AND_WORKFLOW.md` | **必同步**：結案須輸出完整替換 Markdown 區塊（對應第 1 節專案地圖與分級） |
   | 新增／變更硬性技術門檻（效能、安全、DB、合規）或全局架構／技術棧 | 同步更新對應 `docs/rules/*.md`、`GEMINI.md` 與 `docs/ARCHITECTURE_AND_WORKFLOW.md` | **必同步**：結案須輸出完整替換 Markdown 區塊（對應第 1／2／4 節架構、技術棧與規範門檻） |
+
+---
+
+## 二、按需模組化規範（共 9 份）與零 Token 審計前處理
+- **按需規範清單（`docs/rules/`，共 9 份）**：
+  - 代理護欄與驗證部署：`AGENT_ROUTING_AND_GUARDRAILS.md`、`DEPLOY_AND_ROLLBACK.md`、`TESTING_STRATEGY.md`
+  - 工程與維運門檻：`DB_AND_API_STANDARDS.md`、`FRONTEND_PERF_BUDGET.md`、`COMPLIANCE_AND_A11Y_CHECKLIST.md`、`NEW_PROJECT_BASELINE.md`、`M4_RESOURCE_AND_CONCURRENCY.md`、`OPS_AND_QUEUE_PROTOCOL.md`
+- **零 Token 審計前處理（`npm run review:prep`）**：
+  - 上線前（L3）先執行 `npm run review:prep`，自動掃描本次異動中的敏感字（`sk-`、`AIza`、`BEGIN PRIVATE KEY` 與多餘 `console.log`），並剔除 lockfile、圖片與 build 產物輸出精簡 Diff 至 `.tmp/review-diff.patch`，再另開新對話進行獨立審計。
