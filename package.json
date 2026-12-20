@@ -12,6 +12,7 @@
     "ops:clean": "node scripts/ops.mjs clean",
     "audit:all": "node scripts/audit-projects.mjs",
     "git:status": "node scripts/git-sync.mjs",
+    "verify": "node scripts/check-guardrails.mjs",
     "test:prod": "node scripts/load-and-smoke-test.mjs",
     "verify:rwd": "node scripts/verify-cross-platform.mjs",
     "backup:db": "node scripts/backup-sqlite.mjs",
