@@ -5,7 +5,7 @@
 ## 1. 開發環境與技術棧
 - **本機環境**：Apple Silicon M4 16GB macOS，主工作區 `<WORKSPACE_ROOT>`（單一事實來源 `workspace-registry.json`）。
 - **核心架構**：Next.js 15（TypeScript + App Router）+ SQLite（`WAL` 模式 + `busy_timeout=5000`，由 `launchd` 每日 `03:30` 自動熱備份）。
-- **雲端與維運**：Google Cloud Run（`asia-east1`，單實例 `--max-instances=1`，嚴禁用 `--set-env-vars`，一律 `--update-env-vars`）+ Telegram 遠端維運機器人（`remote-agent-bot`）。
+- **雲端與維運**：Google Cloud Run（`asia-east1`，單實例 `--max-instances=1`，嚴禁用 `--set-env-vars`，一律 `--update-env-vars`）+ Telegram 遠端維運機器人（`my-bot`）。
 
 ## 2. 架構與上下文規範
 - **極簡常駐憲法**：`GEMINI.md` 嚴控 `<= 3,500 bytes`，內建三大寫碼護欄：**假設透明化**、**極簡優先（Simplicity First）**、**外科手術修改（Surgical Changes）**，並嚴禁修改 `archived` 封存專案與自動部署。

@@ -89,8 +89,10 @@ function checkForbiddenEnvFlag() {
 
 function main() {
   const isMockTest = process.argv.includes("--test-mock");
-  const archivedNames = getArchivedProjects();
-  const mockStatus = isMockTest ? ` M ${archivedNames[0] || "portfolio-arcade"}/index.js\n` : null;
+  const registryArchivedNames = getArchivedProjects();
+  const archivedNames =
+    isMockTest && registryArchivedNames.length === 0 ? ["example-archived"] : registryArchivedNames;
+  const mockStatus = isMockTest ? ` M ${archivedNames[0]}/index.js\n` : null;
   const archivedViolations = checkArchivedModifications(archivedNames, mockStatus);
   const envFlagViolations = isMockTest ? [] : checkForbiddenEnvFlag();
 

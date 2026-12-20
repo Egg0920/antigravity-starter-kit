@@ -1,7 +1,7 @@
 # Antigravity 工作區核心規範
 
 ## 1. 核心鐵律
-- **單一事實來源**：專案分級、Port 與健康端點（`active-cloud` 統一 `/api/health` 回 `200` JSON）以 [workspace-registry.json](./workspace-registry.json) 為準，避免設定與文件脫節。
+- **單一事實來源**：專案分級、Port 與健康端點（`active-cloud` 統一 `/api/health` 回 `200` JSON）以 [workspace-registry.example.json](./workspace-registry.example.json)（首次使用請複製為 `workspace-registry.json`）為準，避免設定與文件脫節。
 - **保護封存專案（`archived`）**：標記 `tier: "archived"` 或 `readOnly: true` 的專案禁改或部署，避免誤動舊系統。
 - **環境變數與密鑰安全**：Cloud Run 一律用 `--update-env-vars`（`--set-env-vars` 會覆蓋清空其他環境變數）；禁跨專案讀 `.env` 或硬編碼金鑰進追蹤檔。
 - **安全紅線**：禁止自動部署上線與執行毀滅性指令（`--force`、`git reset --hard`、`rm -rf`），避免未經確認破壞線上環境與本機歷史。

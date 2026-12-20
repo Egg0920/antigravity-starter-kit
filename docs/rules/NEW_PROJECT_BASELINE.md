@@ -2,7 +2,7 @@
 
 > 本文件為按需載入模組，僅於 `<WORKSPACE_ROOT>` 建立新正式 Web／服務專案（排除 `test-playground`）時讀取。
 
-## 1. 必備標準接點（參考 `craftlab-portfolio`）
+## 1. 必備標準接點（參考 `web-app`）
 - **健康檢查與錯誤上報**：
   - `src/app/api/health/route.ts`：回傳 HTTP `200` JSON（`{ ok: true }`）。
   - `src/instrumentation.ts` 與 `src/lib/incidentReporter.ts`：優先讀取 `INCIDENT_REPORT_URL` 與 `INCIDENT_WEBHOOK_SECRET`（未設定時安全降級），所有回傳 `500` 的 API 路由 `catch` 區塊皆須呼叫 `reportServerIncident` 接入軌道 B 佇列。

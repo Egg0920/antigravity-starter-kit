@@ -15,8 +15,8 @@
  *
  * 用法：
  *   npm run verify
- *   npm run verify -- --project=craftlab-portfolio
- *   npm run verify:full -- --project=arcade-games
+ *   npm run verify -- --project=web-app
+ *   npm run verify:full -- --project=example-game
  */
 
 import fs from 'node:fs';
@@ -25,7 +25,7 @@ import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { loadWorkspaceRegistry, WORKSPACE_ROOT } from './lib/workspace-registry.mjs';
 
-const DEFAULT_FULL_PROJECT = 'arcade-games';
+const DEFAULT_FULL_PROJECT = 'example-game';
 const HEALTH_WAIT_TIMEOUT_MS = 45_000;
 const HEALTH_POLL_INTERVAL_MS = 500;
 
