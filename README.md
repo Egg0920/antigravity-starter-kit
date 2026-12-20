@@ -9,7 +9,7 @@
 1. **極簡常駐 `GEMINI.md`（省 Context、降雜訊）**
    將最高優先的三大鐵律與寫碼護欄濃縮在約 3 KB 內的 `GEMINI.md`，避免每次對話都塞入數萬字規則而稀釋 AI 注意力。
 2. **按需載入 `docs/rules/`（精準對齊）**
-   把 DB/API 安全、前端效能預算、法務合規與 WCAG 2.1 AA 無障礙、本機資源控管、新專案基線拆成 6 份獨立規範，只在觸及對應任務時由 Agent 按需讀取。
+   把代理分工護欄、藍綠部署與回滾、分級驗證策略、DB/API 安全、前端效能預算、法務合規與 WCAG 2.1 AA 無障礙、本機資源控管、新專案基線拆成 9 份獨立規範，只在觸及對應任務時由 Agent 按需讀取。
 3. **零 Token 本地自動化 CLI（`scripts/`）**
    用純 Node.js ESM 處理 Port 檢查、型別巡檢（`tsc --noEmit`）、`.env` 鍵名對帳、多倉 Git 狀態、跨瀏覽器 RWD / Slow 3G 驗收與階梯式併發壓測，把 AI 額度留給真正需要思考的架構與寫碼工作。
 
@@ -45,6 +45,9 @@ npm run git:status     # 一次盤點主倉與所有子專案 Git 狀態
 
 | 檔案 | 適用情境 | 核心內容 |
 | :--- | :--- | :--- |
+| `AGENT_ROUTING_AND_GUARDRAILS.md` | 多模組改動、模型切換或連續失敗停損 | 手動雙模型分工、單次 1–3 檔上限、連錯 2 次停損交接、禁順手重構與未授權 `npm install` |
+| `DEPLOY_AND_ROLLBACK.md` | Cloud Run 部署或資料庫 Schema 變更前 | `--no-traffic` 藍綠切換 SOP、Expand & Contract 向後相容、秒級回滾與禁線上盲修紅線 |
+| `TESTING_STRATEGY.md` | 調整驗證層級或執行上線前審計 | L1（快檢）／L2（建置與巡檢）／L3（壓測、RWD 與新對話 Diff 審計）三層驗證與反作弊紅線 |
 | `DB_AND_API_STANDARDS.md` | 修改 SQLite Schema 或公開 API | WAL / `busy_timeout` / `UNIQUE` 交易保護、Zod 邊界驗證、限流、隔離測試與後台 Telegram OTP 雙因素驗證 |
 | `FRONTEND_PERF_BUDGET.md` | 開發前台頁面、互動動畫或反爬蟲 | 首屏 JS < 250KB、三檔自適應畫質、極端視口 RWD、Draw Call 預算、反爬蟲與蜜罐 |
 | `COMPLIANCE_AND_A11Y_CHECKLIST.md` | 公開產品上線前合規驗收 | 隱私權與條款頁、一鍵清除本機資料、反暗黑模式、WCAG 2.1 AA 無障礙 20 項檢核 |
@@ -68,6 +71,7 @@ npm run git:status     # 一次盤點主倉與所有子專案 Git 狀態
 | `npm run verify:rwd` | Playwright 跨瀏覽器（Chromium / WebKit / Firefox）、5 大極端視口與 Slow 3G 弱網驗收（需本機安裝 Playwright） |
 | `npm run backup:db` | 動態掃描 `workspace-registry.json` 中 `active-*` 專案的 SQLite 資料庫並執行 WAL 安全線上備份（預設保留 7 天） |
 | `npm run new:project -- <name> --port=<port>` | 一鍵生成符合效能、錯誤邊界、反爬蟲、合規與技術 SEO 基線的 Next.js 15 新專案骨架並自動註冊（支援 `--dry-run`） |
+| `npm run review:prep` | 零 Token 審計前處理：掃描敏感字（`sk-` / `AIza` / `BEGIN PRIVATE KEY` / 多餘 `console.log`）並輸出精簡 Diff 至 `.tmp/review-diff.patch` |
 
 ---
 
@@ -84,7 +88,7 @@ antigravity-starter-kit/
 ├── README.md                              # 說明文件
 ├── docs/
 │   ├── AI_CONTEXT_HANDOFF.md              # 跨視窗與外部 AI 協作交接摘要範本
-│   └── rules/                             # 6 份按需載入模組化規範
+│   └── rules/                             # 9 份按需載入模組化規範
 ├── scripts/
 │   ├── setup.mjs                          # 一鍵初始化腳本
 │   ├── ops.mjs                            # 統一維運總控 CLI
@@ -93,7 +97,8 @@ antigravity-starter-kit/
 │   ├── load-and-smoke-test.mjs            # 零依賴冒煙與階梯式壓測
 │   ├── verify-cross-platform.mjs          # 跨瀏覽器、極端視口與 Slow 3G 驗收
 │   ├── backup-sqlite.mjs                  # 現役專案 SQLite 安全線上備份（含過期清理）
-│   └── new-project.mjs                    # 一鍵生成 Next.js 15 標準新專案骨架與自動註冊
+│   ├── new-project.mjs                    # 一鍵生成 Next.js 15 標準新專案骨架與自動註冊
+│   └── review-prep.mjs                    # 零 Token 敏感字掃描與精簡審計 Diff 前處理
 └── templates/
     └── frontend/
         └── PerformanceGovernor.ts         # 裝置效能分級與動態 FPS 降級控制器

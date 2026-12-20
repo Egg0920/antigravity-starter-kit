@@ -9,8 +9,8 @@
 
 ## 2. 架構與上下文規範
 - **極簡常駐憲法**：`GEMINI.md` 嚴控 `<= 3,500 bytes`，內建三大寫碼護欄：**假設透明化**、**極簡優先（Simplicity First）**、**外科手術修改（Surgical Changes）**，並嚴禁修改 `archived` 封存專案與自動部署。
-- **按需載入模組（`docs/rules/`）**：僅在觸及對應領域時讀取，共 6 份：
-  - `DB_AND_API_STANDARDS.md`、`FRONTEND_PERF_BUDGET.md`、`M4_RESOURCE_AND_CONCURRENCY.md`、`NEW_PROJECT_BASELINE.md`、`OPS_AND_QUEUE_PROTOCOL.md`、`COMPLIANCE_AND_A11Y_CHECKLIST.md`。
+- **按需載入模組（`docs/rules/`）**：僅在觸及對應領域時讀取，共 9 份：
+  - `AGENT_ROUTING_AND_GUARDRAILS.md`、`DEPLOY_AND_ROLLBACK.md`、`TESTING_STRATEGY.md`、`DB_AND_API_STANDARDS.md`、`FRONTEND_PERF_BUDGET.md`、`M4_RESOURCE_AND_CONCURRENCY.md`、`NEW_PROJECT_BASELINE.md`、`OPS_AND_QUEUE_PROTOCOL.md`、`COMPLIANCE_AND_A11Y_CHECKLIST.md`。
 - **15 步收斂交接機制**：長任務每 15 步內收斂階段成果與驗證指令，配額吃緊或需跨視窗時輸出精簡交接清單，避免上下文膨脹失真。
 
 ## 3. 前端、效能與安全硬性門檻
@@ -27,6 +27,7 @@
 - `npm run backup:db`：現役專案 SQLite WAL 熱備份與過期清理
 - `npm run new:project -- <name> --port=<port>`：一鍵生成標準 Next.js 15 基線專案
 - `npm run verify:rwd`：跨瀏覽器、5 大極端視口與 Slow 3G 弱網驗收
+- `npm run review:prep`：零 Token 敏感字掃描與精簡審計 Diff 前處理（剔除 lockfile／圖片／build 產物並輸出至 `.tmp/review-diff.patch`）
 - `npm run sim:rtp`：遊戲數值無頭模擬（驗證 RTP、基礎命中率與單局最高倍數）
 - **公開脫敏範本倉庫**：https://github.com/Egg0920/antigravity-starter-kit
 

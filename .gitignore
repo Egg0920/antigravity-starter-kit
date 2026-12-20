@@ -23,6 +23,7 @@ backups/
 .dist.last_good/
 *.tmp
 *.tmp.*
+.tmp/
 logs/
 *.log
 

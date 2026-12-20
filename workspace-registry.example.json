@@ -16,6 +16,7 @@
       "cloudRunService": "sample-web-app",
       "region": "asia-east1",
       "localReadyOnly": true,
+      "testCommand": "npm run lint && npx tsc --noEmit",
       "checks": [
         { "name": "GET /", "method": "GET", "path": "/", "expectStatus": 200 },
         { "name": "GET /api/health", "method": "GET", "path": "/api/health", "expectStatus": 200, "expectJsonOk": true }
@@ -30,6 +31,7 @@
       "port": 3100,
       "healthPath": "/health",
       "launchdLabel": "com.example.local-bot",
+      "testCommand": "npx tsc --noEmit",
       "description": "範例本機常駐背景服務或自動化 Bot"
     },
     {
