@@ -68,8 +68,13 @@ echo ""
 
 echo "=== [1] 硬編碼金鑰與前端敏感變數 ==="
 # 注意：字元類別中將 - 置於最末端（[0-9A-Za-z_-]），以相容 macOS BSD grep
+# 第 [1] 關額外排除 *.md，避免 README 範例觸發 NEXT_PUBLIC_* 誤報
 PATTERN_SECRETS='(AIza[0-9A-Za-z_-]{35}|sk-[a-zA-Z0-9]{20,}|ghp_[a-zA-Z0-9]{36}|github_pat_[a-zA-Z0-9_]{22,}|AKIA[0-9A-Z]{16}|sk_live_[0-9a-zA-Z]{24}|pk_live_[0-9a-zA-Z]{24}|xox[baprs]-[0-9a-zA-Z-]+|BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY|NEXT_PUBLIC_.*(SECRET|KEY|TOKEN|PASSWORD|PRIVATE)|VITE_.*(SECRET|KEY|TOKEN|PASSWORD|PRIVATE))'
-run_scan "$PATTERN_SECRETS"
+if [ "$USE_RG" -eq 1 ]; then
+  rg -n "${RG_EXCLUDES[@]}" --glob '!*.md' "$PATTERN_SECRETS" "$TARGET_DIR" || echo "OK"
+else
+  grep -rnIE "${GREP_EXCLUDES[@]}" --exclude='*.md' "$PATTERN_SECRETS" "$TARGET_DIR" || echo "OK"
+fi
 
 echo ""
 echo "=== [1b] .gitignore 版控保護檢查 ==="
