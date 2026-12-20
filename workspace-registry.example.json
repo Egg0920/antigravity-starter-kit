@@ -35,6 +35,16 @@
       "description": "範例本機常駐背景服務或自動化 Bot"
     },
     {
+      "name": "sample-static-site",
+      "path": "./sample-static-site",
+      "tier": "active-static",
+      "runtimeType": "static",
+      "port": null,
+      "healthPath": null,
+      "testCommand": "npm run build",
+      "description": "範例純靜態網站或展示頁（無後端健康檢查端點）"
+    },
+    {
       "name": "legacy-archive-example",
       "path": "./legacy-archive-example",
       "tier": "archived",

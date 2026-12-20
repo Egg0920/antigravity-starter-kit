@@ -1,9 +1,12 @@
 #!/usr/bin/env node
 /**
  * 工作區核心鐵律自動守門腳本（通用零依賴版）
- * 檢查項目：
+ * 檢查項目（5 項自動守門）：
  * 1. 比對 workspace-registry.json 中 tier: "archived" / readOnly: true 的目錄，若 git status --porcelain 有異動則 fail。
  * 2. 掃描追蹤檔（以及尚未追蹤的新腳本/設定檔）是否誤用 `--set-env-vars`（排除檢查腳本本身與說明文件）。
+ * 3. 若已建立 workspace-registry.json，檢查根目錄是否有未入冊的專案目錄。
+ * 4. active-cloud 專案之 src/app/api/health/route.ts 強制包含 export const dynamic = 'force-dynamic'。
+ * 5. active-cloud 專案之 src/middleware.ts 若有搜尋引擎 UA 白名單，強制限定於非 /api/ 之 GET/HEAD 路由。
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -14,26 +17,130 @@ const REGISTRY_PATH = path.join(ROOT, "workspace-registry.json");
 const FORBIDDEN_FLAG = "--set-env-vars";
 
 const SELF_RELATIVE_PATH = "scripts/check-guardrails.mjs";
-const IGNORED_ENV_SCAN_FILES = new Set([SELF_RELATIVE_PATH]);
-const IGNORED_EXTENSIONS = new Set([".md", ".mdx", ".png", ".jpg", ".jpeg", ".webp", ".gif", ".ico", ".svg", ".woff", ".woff2", ".pdf", ".db", ".sqlite", ".sqlite3", ".zip"]);
-const SCANNABLE_NAME_PATTERN = /(^\.env|\.(sh|mjs|cjs|js|ts|tsx|jsx|json|ya?ml|toml|dockerfile)$|^Dockerfile$)/i;
+// 守門與提示腳本本身會引用禁用參數名稱作為偵測規則或告警文案，排除避免誤報
+const IGNORED_ENV_SCAN_FILES = new Set([
+  SELF_RELATIVE_PATH,
+  "scripts/release-with-audit.mjs",
+  "scripts/auto-heal.mjs",
+]);
+const IGNORED_EXTENSIONS = new Set([
+  ".md",
+  ".mdx",
+  ".png",
+  ".jpg",
+  ".jpeg",
+  ".webp",
+  ".gif",
+  ".ico",
+  ".svg",
+  ".woff",
+  ".woff2",
+  ".pdf",
+  ".db",
+  ".sqlite",
+  ".sqlite3",
+  ".zip",
+]);
+const SCANNABLE_NAME_PATTERN =
+  /(^\.env|\.(sh|mjs|cjs|js|ts|tsx|jsx|json|ya?ml|toml|dockerfile)$|^Dockerfile$)/i;
+
+const IGNORED_ROOT_DIRS = new Set([
+  ".git",
+  ".agents",
+  ".ai",
+  ".vscode",
+  "backups",
+  "docs",
+  "logs",
+  "node_modules",
+  "scripts",
+  "task-queue",
+]);
 
 function runGit(args) {
-  return execFileSync("git", args, { cwd: ROOT, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+  return execFileSync("git", args, {
+    cwd: ROOT,
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+  });
 }
 
-function getArchivedProjects() {
-  if (!fs.existsSync(REGISTRY_PATH)) return [];
+function hasRegistryFile() {
+  return fs.existsSync(REGISTRY_PATH);
+}
+
+function loadRegistryProjects() {
+  if (!hasRegistryFile()) return [];
   const registry = JSON.parse(fs.readFileSync(REGISTRY_PATH, "utf8"));
-  if (!Array.isArray(registry.projects)) return [];
-  return registry.projects
-    .filter((p) => p && (p.tier === "archived" || p.readOnly === true) && typeof p.name === "string")
+  return Array.isArray(registry.projects) ? registry.projects : [];
+}
+
+function getArchivedProjects(projects = loadRegistryProjects()) {
+  return projects
+    .filter(
+      (p) =>
+        p &&
+        (p.tier === "archived" || p.readOnly === true) &&
+        typeof p.name === "string"
+    )
     .map((p) => p.name);
+}
+
+function checkUnregisteredProjectDirs(projects) {
+  // 外部使用者尚未建立 workspace-registry.json（僅有 workspace-registry.example.json）時略過檢查，避免誤報
+  if (!hasRegistryFile()) return [];
+  const registered = new Set(projects.map((p) => p?.name).filter(Boolean));
+  const unregistered = [];
+  for (const entry of fs.readdirSync(ROOT, { withFileTypes: true })) {
+    if (!entry.isDirectory()) continue;
+    if (entry.name.startsWith(".") || IGNORED_ROOT_DIRS.has(entry.name)) continue;
+    if (!registered.has(entry.name)) {
+      unregistered.push(entry.name);
+    }
+  }
+  return unregistered;
+}
+
+function checkCloudHealthForceDynamic(projects) {
+  const missing = [];
+  for (const p of projects) {
+    if (p?.tier !== "active-cloud") continue;
+    const healthFile = path.join(ROOT, p.name, "src/app/api/health/route.ts");
+    if (!fs.existsSync(healthFile)) continue;
+    const content = fs.readFileSync(healthFile, "utf8");
+    if (!/export\s+const\s+dynamic\s*=\s*['"]force-dynamic['"]/.test(content)) {
+      missing.push(`${p.name}/src/app/api/health/route.ts`);
+    }
+  }
+  return missing;
+}
+
+function checkMiddlewareBotBypass(projects) {
+  const unsafe = [];
+  for (const p of projects) {
+    if (p?.tier !== "active-cloud") continue;
+    const mwFile = path.join(ROOT, p.name, "src/middleware.ts");
+    if (!fs.existsSync(mwFile)) continue;
+    const content = fs.readFileSync(mwFile, "utf8");
+    const hasBotWhitelist = /ALLOWED_SEARCH_BOT_RE\.test\(/.test(content);
+    if (
+      hasBotWhitelist &&
+      !/!isApiPath\s*&&\s*isReadMethod\s*&&\s*ALLOWED_SEARCH_BOT_RE\.test\(/.test(
+        content
+      )
+    ) {
+      unsafe.push(`${p.name}/src/middleware.ts`);
+    }
+  }
+  return unsafe;
 }
 
 function checkArchivedModifications(archivedNames, mockStatusOutput = null) {
   if (archivedNames.length === 0) return [];
-  const output = mockStatusOutput !== null ? mockStatusOutput : runGit(["status", "--porcelain"]);
+  const output =
+    mockStatusOutput !== null
+      ? mockStatusOutput
+      : runGit(["status", "--porcelain"]);
   const violations = [];
 
   for (const rawLine of output.split(/\r?\n/)) {
@@ -43,7 +150,11 @@ function checkArchivedModifications(archivedNames, mockStatusOutput = null) {
 
     for (const name of archivedNames) {
       if (filePath === name || filePath.startsWith(`${name}/`)) {
-        violations.push({ filePath, project: name, status: rawLine.slice(0, 2).trim() });
+        violations.push({
+          filePath,
+          project: name,
+          status: rawLine.slice(0, 2).trim(),
+        });
       }
     }
   }
@@ -52,7 +163,13 @@ function checkArchivedModifications(archivedNames, mockStatusOutput = null) {
 
 function shouldScanFile(relPath) {
   if (IGNORED_ENV_SCAN_FILES.has(relPath)) return false;
-  if (relPath.includes("node_modules/") || relPath.includes(".next/") || relPath.includes("dist/")) return false;
+  if (
+    relPath.includes("node_modules/") ||
+    relPath.includes(".next/") ||
+    relPath.includes("dist/")
+  ) {
+    return false;
+  }
   const ext = path.extname(relPath).toLowerCase();
   if (IGNORED_EXTENSIONS.has(ext)) return false;
   return SCANNABLE_NAME_PATTERN.test(path.basename(relPath));
@@ -80,7 +197,11 @@ function checkForbiddenEnvFlag() {
     const lines = content.split(/\r?\n/);
     lines.forEach((line, index) => {
       if (line.includes(FORBIDDEN_FLAG)) {
-        violations.push({ filePath: relPath, line: index + 1, text: line.trim().slice(0, 120) });
+        violations.push({
+          filePath: relPath,
+          line: index + 1,
+          text: line.trim().slice(0, 120),
+        });
       }
     });
   }
@@ -89,16 +210,42 @@ function checkForbiddenEnvFlag() {
 
 function main() {
   const isMockTest = process.argv.includes("--test-mock");
-  const registryArchivedNames = getArchivedProjects();
+  const projects = loadRegistryProjects();
+  const registryArchivedNames = getArchivedProjects(projects);
   const archivedNames =
-    isMockTest && registryArchivedNames.length === 0 ? ["example-archived"] : registryArchivedNames;
+    isMockTest && registryArchivedNames.length === 0
+      ? ["example-archived"]
+      : registryArchivedNames;
   const mockStatus = isMockTest ? ` M ${archivedNames[0]}/index.js\n` : null;
-  const archivedViolations = checkArchivedModifications(archivedNames, mockStatus);
-  const envFlagViolations = isMockTest ? [] : checkForbiddenEnvFlag();
 
-  if (archivedViolations.length === 0 && envFlagViolations.length === 0) {
+  const archivedViolations = checkArchivedModifications(
+    archivedNames,
+    mockStatus
+  );
+  const envFlagViolations = isMockTest ? [] : checkForbiddenEnvFlag();
+  const unregisteredDirs = isMockTest
+    ? []
+    : checkUnregisteredProjectDirs(projects);
+  const healthMissingDynamic = isMockTest
+    ? []
+    : checkCloudHealthForceDynamic(projects);
+  const middlewareBypassIssues = isMockTest
+    ? []
+    : checkMiddlewareBotBypass(projects);
+
+  const hasFailures =
+    archivedViolations.length > 0 ||
+    envFlagViolations.length > 0 ||
+    unregisteredDirs.length > 0 ||
+    healthMissingDynamic.length > 0 ||
+    middlewareBypassIssues.length > 0;
+
+  if (!hasFailures) {
+    const registryState = hasRegistryFile()
+      ? `登記專案: ${projects.length} 個`
+      : "未建立 workspace-registry.json，已略過未入冊目錄檢查";
     console.log(
-      `[check-guardrails] PASS (archived 目錄受保護: ${archivedNames.length} 個，未偵測到 ${FORBIDDEN_FLAG})`
+      `[check-guardrails] PASS (archived 受保護: ${archivedNames.length} 個，${registryState}，未偵測到 ${FORBIDDEN_FLAG} / health 缺 force-dynamic / middleware UA 繞過)`
     );
     return;
   }
@@ -111,9 +258,33 @@ function main() {
     }
   }
   if (envFlagViolations.length > 0) {
-    console.error(`\n2. 偵測到禁用參數 ${FORBIDDEN_FLAG}（請改用 --update-env-vars）：`);
+    console.error(
+      `\n2. 偵測到禁用參數 ${FORBIDDEN_FLAG}（請改用 --update-env-vars）：`
+    );
     for (const v of envFlagViolations) {
       console.error(`   - ${v.filePath}:${v.line} -> ${v.text}`);
+    }
+  }
+  if (unregisteredDirs.length > 0) {
+    console.error("\n3. 偵測到未登記於 workspace-registry.json 的專案目錄：");
+    for (const d of unregisteredDirs) {
+      console.error(`   - ${d}/`);
+    }
+  }
+  if (healthMissingDynamic.length > 0) {
+    console.error(
+      "\n4. active-cloud 健康檢查缺少 export const dynamic = 'force-dynamic'："
+    );
+    for (const f of healthMissingDynamic) {
+      console.error(`   - ${f}`);
+    }
+  }
+  if (middlewareBypassIssues.length > 0) {
+    console.error(
+      "\n5. middleware.ts 搜尋引擎 UA 白名單未限定於非 /api/ 之 GET/HEAD 路由："
+    );
+    for (const f of middlewareBypassIssues) {
+      console.error(`   - ${f}`);
     }
   }
   process.exit(1);
