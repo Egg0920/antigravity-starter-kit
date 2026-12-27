@@ -5,7 +5,8 @@
  * - 使用 TypeScript Compiler API 進行 100% 確定性 AST 分析與精準偏移量改寫（嚴禁全域文字盲替換）
  * - 內建 4 項安全基線改寫規則：
  *   1. health-force-dynamic：src/app/api/health/route.ts 缺少 export const dynamic = 'force-dynamic' 時自動補齊
- *   2. security-headers：next.config.ts / next.config.mjs 自動補齊 4 項零副作用基礎安全標頭
+ *   2. security-headers：next.config.ts / next.config.mjs 自動補齊完整 6 項基礎安全標頭
+ *      （含 HSTS 與基礎 CSP；若已自訂 Content-Security-Policy 則保留原值、絕不覆蓋）
  *   3. jsonld-escape-lt：含 application/ld+json 的檔案中未逸出 `<` 的 JSON.stringify(...) 自動補齊 .replace(/</g, '\\u003c')
  *   4. anchor-rel-noopener：JSX 中帶 target="_blank" 但缺少 noopener 的 <a> 自動補上 rel
  *      （可於 workspace-registry.json 專案欄位 externalLinkRel 自訂，預設 "noopener noreferrer"）
@@ -51,7 +52,19 @@ const BASE_SECURITY_HEADERS = [
   { key: "X-Frame-Options", value: "SAMEORIGIN" },
   { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
   { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },
+  { key: "Strict-Transport-Security", value: "max-age=31536000; includeSubDomains" },
+  {
+    key: "Content-Security-Policy",
+    value: "object-src 'none'; base-uri 'self'; frame-ancestors 'self'",
+  },
 ];
+
+function formatSecurityHeaderEntry(header) {
+  const formattedValue = header.value.includes("'")
+    ? JSON.stringify(header.value)
+    : `'${header.value}'`;
+  return `          { key: '${header.key}', value: ${formattedValue} },`;
+}
 
 const DEFAULT_EXTERNAL_REL_TOKENS = ["noopener", "noreferrer"];
 
@@ -421,6 +434,10 @@ function planAnchorRelNoopener(ts, project, filePath, content) {
 
 /**
  * 規則 D：Next.js 基礎安全標頭補齊（next.config.ts / next.config.mjs）
+ * - 確保包含完整 6 項安全標頭：
+ *   X-Content-Type-Options, X-Frame-Options, Referrer-Policy, Permissions-Policy,
+ *   Strict-Transport-Security, Content-Security-Policy
+ * - 若檔案已自訂 Content-Security-Policy（例如更嚴格之網站專屬策略），僅檢查其存在性、絕不覆蓋
  */
 function planNextConfigSecurityHeaders(ts, filePath, content) {
   const missingHeaders = BASE_SECURITY_HEADERS.filter(
@@ -471,9 +488,7 @@ function planNextConfigSecurityHeaders(ts, filePath, content) {
     const beforeClose = content.slice(0, closeBracePos);
     const trimmedBefore = beforeClose.trimEnd();
     const needsComma = configObj.properties.length > 0 && !trimmedBefore.endsWith(",");
-    const headerLines = BASE_SECURITY_HEADERS.map(
-      (h) => `          { key: '${h.key}', value: '${h.value}' },`
-    ).join("\n");
+    const headerLines = BASE_SECURITY_HEADERS.map(formatSecurityHeaderEntry).join("\n");
     const block =
       `${needsComma ? "," : ""}\n  async headers() {\n` +
       `    return [\n` +
@@ -493,7 +508,7 @@ function planNextConfigSecurityHeaders(ts, filePath, content) {
           end: closeBracePos,
           replacement: block,
           rule: "security-headers",
-          description: `於 next.config 補齊 4 項基礎安全標頭（${missingHeaders.map((h) => h.key).join(", ")}）`,
+          description: `於 next.config 補齊 6 項基礎安全標頭（${missingHeaders.map((h) => h.key).join(", ")}）`,
         },
       ],
       warnings,
@@ -541,9 +556,7 @@ function planNextConfigSecurityHeaders(ts, filePath, content) {
     const beforeClose = content.slice(0, closeBracketPos);
     const trimmedBefore = beforeClose.trimEnd();
     const needsComma = catchAllHeadersArr.elements.length > 0 && !trimmedBefore.endsWith(",");
-    const insertLines = missingHeaders
-      .map((h) => `          { key: '${h.key}', value: '${h.value}' },`)
-      .join("\n");
+    const insertLines = missingHeaders.map(formatSecurityHeaderEntry).join("\n");
     return {
       edits: [
         {
@@ -562,9 +575,7 @@ function planNextConfigSecurityHeaders(ts, filePath, content) {
   const beforeClose = content.slice(0, closeBracketPos);
   const trimmedBefore = beforeClose.trimEnd();
   const needsComma = returnArray.elements.length > 0 && !trimmedBefore.endsWith(",");
-  const insertLines = missingHeaders
-    .map((h) => `          { key: '${h.key}', value: '${h.value}' },`)
-    .join("\n");
+  const insertLines = missingHeaders.map(formatSecurityHeaderEntry).join("\n");
   return {
     edits: [
       {
