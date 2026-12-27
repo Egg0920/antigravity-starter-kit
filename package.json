@@ -3,6 +3,9 @@
   "version": "1.1.0",
   "private": true,
   "type": "module",
+  "engines": {
+    "node": ">=22.0.0 <26.0.0"
+  },
   "description": "Antigravity 全端多專案協作範本（極簡常駐規則 + 按需模組規範 + 零 Token 本地維運與 AST Codemod CLI）",
   "scripts": {
     "setup": "node scripts/setup.mjs",
@@ -12,6 +15,7 @@
     "ops:incidents": "node scripts/ops.mjs incidents",
     "ops:clean": "node scripts/ops.mjs clean",
     "audit:all": "node scripts/audit-projects.mjs",
+    "audit:monthly": "node scripts/monthly-audit-runner.mjs",
     "git:status": "node scripts/git-sync.mjs",
     "verify": "node scripts/check-guardrails.mjs && node scripts/verify-layered.mjs",
     "verify:fix": "node scripts/check-guardrails.mjs --fix",
