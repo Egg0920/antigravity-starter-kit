@@ -14,12 +14,12 @@
 - **前端預覽**：UI 異動後先本機預覽確認手機與桌面正常，再由開發者手動發版。
 
 ## 3. 驗證
-- 同類錯誤第二次出現時，先加可重複執行的自動檢查擋住再修本次問題。
-- `npm run verify` 內建 `scripts/check-guardrails.mjs` 自動守門：封存專案保護、禁 `--set-env-vars`、未入冊目錄檢查、`active-cloud` `/api/health` 強制 `dynamic = 'force-dynamic'`、`middleware.ts` 搜尋引擎 UA 白名單限非 `/api/` 之 `GET`/`HEAD`。
+- 同類錯誤第二次出現時，先加可重複執行的自動檢查擋住再修本次問題；確定性修復優先走零 Token AST 腳本（`npm run codemod:dry` / `npm run verify:fix`）。
+- `npm run verify` 內建 `scripts/check-guardrails.mjs` 自動守門：封存專案保護、禁 `--set-env-vars`、未入冊目錄、`active-cloud` `/api/health` 強制 `force-dynamic`、`middleware.ts` UA 白名單限非 `/api/` 之 `GET`/`HEAD`、`GEMINI.md <= 3,500 bytes`。
 - 回報完成前附實際執行證據（測試輸出、截圖或指令結果）；未驗證處直說未驗證。
 
 ## 4. 上下文與防幻覺
-- 優先讀目標專案 `docs/overview.md` 與 `docs/spec.md`；終端機禁 `$(...)` 與反引號，長輸出加 `| tail -n 30`。
+- 優先讀目標專案 `docs/overview.md` 與 `docs/spec.md`；終端機禁 `$(...)` 與反引號，長輸出加 `| tail -n 30`，錯誤日誌經 `scripts/lib/context-trimmer.mjs` 截斷（`<= 1,500` 字元）。
 - 改寫核心框架（Next.js/React/Tailwind/`@google/genai`/Zod/`better-sqlite3`/Cloud Run）前先核對 `package.json` 版本與官方最新規格。
 
 ## 5. 按需規範索引

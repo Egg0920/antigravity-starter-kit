@@ -1,23 +1,26 @@
 #!/usr/bin/env node
 /**
  * 工作區核心鐵律自動守門腳本（通用零依賴版）
- * 檢查項目（5 項自動守門）：
+ * 檢查項目（6 項自動守門 + --fix 自動修復）：
  * 1. 比對 workspace-registry.json 中 tier: "archived" / readOnly: true 的目錄，若 git status --porcelain 有異動則 fail。
  * 2. 掃描追蹤檔（以及尚未追蹤的新腳本/設定檔）是否誤用 `--set-env-vars`（排除檢查腳本本身與說明文件）。
  * 3. 若已建立 workspace-registry.json，檢查根目錄是否有未入冊的專案目錄。
  * 4. active-cloud 專案之 src/app/api/health/route.ts 強制包含 export const dynamic = 'force-dynamic'。
  * 5. active-cloud 專案之 src/middleware.ts 若有搜尋引擎 UA 白名單，強制限定於非 /api/ 之 GET/HEAD 路由。
+ * 6. GEMINI.md 檔案大小嚴格 <= 3,500 bytes（確保極簡常駐憲法不膨脹）。
  */
 import fs from "node:fs";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
+import { runBaselineCodemod } from "./codemod-baseline.mjs";
 
 const ROOT = process.cwd();
 const REGISTRY_PATH = path.join(ROOT, "workspace-registry.json");
 const FORBIDDEN_FLAG = "--set-env-vars";
+const GEMINI_MAX_BYTES = 3500;
+const GEMINI_TARGETS = ["GEMINI.md"];
 
 const SELF_RELATIVE_PATH = "scripts/check-guardrails.mjs";
-// 守門與提示腳本本身會引用禁用參數名稱作為偵測規則或告警文案，排除避免誤報
 const IGNORED_ENV_SCAN_FILES = new Set([
   SELF_RELATIVE_PATH,
   "scripts/release-with-audit.mjs",
@@ -55,6 +58,7 @@ const IGNORED_ROOT_DIRS = new Set([
   "node_modules",
   "scripts",
   "task-queue",
+  "templates",
 ]);
 
 function runGit(args) {
@@ -87,7 +91,6 @@ function getArchivedProjects(projects = loadRegistryProjects()) {
 }
 
 function checkUnregisteredProjectDirs(projects) {
-  // 外部使用者尚未建立 workspace-registry.json（僅有 workspace-registry.example.json）時略過檢查，避免誤報
   if (!hasRegistryFile()) return [];
   const registered = new Set(projects.map((p) => p?.name).filter(Boolean));
   const unregistered = [];
@@ -208,8 +211,30 @@ function checkForbiddenEnvFlag() {
   return violations;
 }
 
+function checkGeminiByteLimit() {
+  const oversized = [];
+  for (const relPath of GEMINI_TARGETS) {
+    const absPath = path.join(ROOT, relPath);
+    if (!fs.existsSync(absPath)) continue;
+    const size = fs.statSync(absPath).size;
+    if (size > GEMINI_MAX_BYTES) {
+      oversized.push({ filePath: relPath, size, limit: GEMINI_MAX_BYTES });
+    }
+  }
+  return oversized;
+}
+
 function main() {
   const isMockTest = process.argv.includes("--test-mock");
+  const isFixMode = process.argv.includes("--fix") && !isMockTest;
+
+  let codemodReverted = [];
+  if (isFixMode) {
+    console.log("[check-guardrails] --fix 已啟用：啟動確定性底層自動修復（codemod-baseline --apply）...");
+    const fixResult = runBaselineCodemod({ apply: true });
+    codemodReverted = fixResult.revertedProjects;
+  }
+
   const projects = loadRegistryProjects();
   const registryArchivedNames = getArchivedProjects(projects);
   const archivedNames =
@@ -218,34 +243,28 @@ function main() {
       : registryArchivedNames;
   const mockStatus = isMockTest ? ` M ${archivedNames[0]}/index.js\n` : null;
 
-  const archivedViolations = checkArchivedModifications(
-    archivedNames,
-    mockStatus
-  );
+  const archivedViolations = checkArchivedModifications(archivedNames, mockStatus);
   const envFlagViolations = isMockTest ? [] : checkForbiddenEnvFlag();
-  const unregisteredDirs = isMockTest
-    ? []
-    : checkUnregisteredProjectDirs(projects);
-  const healthMissingDynamic = isMockTest
-    ? []
-    : checkCloudHealthForceDynamic(projects);
-  const middlewareBypassIssues = isMockTest
-    ? []
-    : checkMiddlewareBotBypass(projects);
+  const unregisteredDirs = isMockTest ? [] : checkUnregisteredProjectDirs(projects);
+  const healthMissingDynamic = isMockTest ? [] : checkCloudHealthForceDynamic(projects);
+  const middlewareBypassIssues = isMockTest ? [] : checkMiddlewareBotBypass(projects);
+  const geminiOversized = isMockTest ? [] : checkGeminiByteLimit();
 
   const hasFailures =
+    codemodReverted.length > 0 ||
     archivedViolations.length > 0 ||
     envFlagViolations.length > 0 ||
     unregisteredDirs.length > 0 ||
     healthMissingDynamic.length > 0 ||
-    middlewareBypassIssues.length > 0;
+    middlewareBypassIssues.length > 0 ||
+    geminiOversized.length > 0;
 
   if (!hasFailures) {
     const registryState = hasRegistryFile()
       ? `登記專案: ${projects.length} 個`
       : "未建立 workspace-registry.json，已略過未入冊目錄檢查";
     console.log(
-      `[check-guardrails] PASS (archived 受保護: ${archivedNames.length} 個，${registryState}，未偵測到 ${FORBIDDEN_FLAG} / health 缺 force-dynamic / middleware UA 繞過)`
+      `[check-guardrails] PASS (archived 受保護: ${archivedNames.length} 個，${registryState}，未偵測到 ${FORBIDDEN_FLAG} / health 缺 force-dynamic / middleware UA 繞過 / GEMINI.md 超過 ${GEMINI_MAX_BYTES} bytes)`
     );
     return;
   }
@@ -258,9 +277,7 @@ function main() {
     }
   }
   if (envFlagViolations.length > 0) {
-    console.error(
-      `\n2. 偵測到禁用參數 ${FORBIDDEN_FLAG}（請改用 --update-env-vars）：`
-    );
+    console.error(`\n2. 偵測到禁用參數 ${FORBIDDEN_FLAG}（請改用 --update-env-vars）：`);
     for (const v of envFlagViolations) {
       console.error(`   - ${v.filePath}:${v.line} -> ${v.text}`);
     }
@@ -272,19 +289,27 @@ function main() {
     }
   }
   if (healthMissingDynamic.length > 0) {
-    console.error(
-      "\n4. active-cloud 健康檢查缺少 export const dynamic = 'force-dynamic'："
-    );
+    console.error("\n4. active-cloud 健康檢查缺少 export const dynamic = 'force-dynamic'：");
     for (const f of healthMissingDynamic) {
       console.error(`   - ${f}`);
     }
   }
   if (middlewareBypassIssues.length > 0) {
-    console.error(
-      "\n5. middleware.ts 搜尋引擎 UA 白名單未限定於非 /api/ 之 GET/HEAD 路由："
-    );
+    console.error("\n5. middleware.ts 搜尋引擎 UA 白名單未限定於非 /api/ 之 GET/HEAD 路由：");
     for (const f of middlewareBypassIssues) {
       console.error(`   - ${f}`);
+    }
+  }
+  if (geminiOversized.length > 0) {
+    console.error(`\n6. GEMINI.md 檔案大小超過 ${GEMINI_MAX_BYTES} bytes 上限：`);
+    for (const item of geminiOversized) {
+      console.error(`   - ${item.filePath} (${item.size} bytes > ${item.limit} bytes)`);
+    }
+  }
+  if (codemodReverted.length > 0) {
+    console.error("\n7. --fix 自動修復後型別檢查失敗並已自動還原的專案：");
+    for (const item of codemodReverted) {
+      console.error(`   - ${item.project}`);
     }
   }
   process.exit(1);

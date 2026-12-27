@@ -1,33 +1,36 @@
 #!/usr/bin/env node
 /**
- * Antigravity 分層一鍵驗收 CLI（零 Token）
+ * Antigravity 分層一鍵驗收 CLI（零 Token — 通用範本版）
  *
  * 模式 1：日常快速版（npm run verify）
  *   - 執行本機健康巡檢（node scripts/ops.mjs status）
- *   - 若指定 --project=<name>，同步進入該專案執行 `npx tsc --noEmit` 與 `npm run build`
+ *   - 若指定 --project=<name>，同步進入該專案執行 `npx tsc --noEmit`、`npm run build` 與 First Load JS（<= 250 KB Gzip）預算檢查
  *   - 不啟動瀏覽器與長時壓測，確保日常秒級／十秒級完成
  *
  * 模式 2：發版完整版（npm run verify:full）
- *   - 先執行快速版（ops:status + tsc + build）
+ *   - 先執行快速版（ops:status + tsc + build + First Load JS 預算檢查）
  *   - 自動避開已佔用 Port，背景啟動目標專案預覽服務並等待健康端點就緒
  *   - 依序執行冒煙與併發壓測（test:prod --url=...）及跨視口弱網檢查（verify:rwd）
  *   - 透過 try / finally 確保無論成功或失敗都乾淨終止暫時啟動的預覽子行程，絕不誤殺既有服務
  *
  * 用法：
  *   npm run verify
- *   npm run verify -- --project=web-app
- *   npm run verify:full -- --project=example-game
+ *   npm run verify -- --project=example-app
+ *   npm run verify:full -- --project=example-app
  */
 
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
+import zlib from 'node:zlib';
 import { spawn, spawnSync } from 'node:child_process';
-import { loadWorkspaceRegistry, WORKSPACE_ROOT } from './lib/workspace-registry.mjs';
+import { hasWorkspaceRegistry, loadWorkspaceRegistry, WORKSPACE_ROOT } from './lib/workspace-registry.mjs';
 
-const DEFAULT_FULL_PROJECT = 'example-game';
+const DEFAULT_FULL_PROJECT = 'example-app';
 const HEALTH_WAIT_TIMEOUT_MS = 45_000;
 const HEALTH_POLL_INTERVAL_MS = 500;
+const FIRST_LOAD_JS_BUDGET_BYTES = 250 * 1024; // 250 KB (Gzip)
 
 function printUsage() {
   console.log(`
@@ -76,16 +79,13 @@ function parseArgs(argv) {
   return opts;
 }
 
-/**
- * 同步執行子指令並繼承終端機輸出
- */
-function runStep(label, cmd, args, cwd = WORKSPACE_ROOT) {
+function runStep(label, cmd, args, cwd = WORKSPACE_ROOT, extraEnv = undefined) {
   console.log(`\n▶ ${label}`);
   console.log(`  $ ${cmd} ${args.join(' ')}  (cwd: ${cwd})`);
   const res = spawnSync(cmd, args, {
     cwd,
     stdio: 'inherit',
-    env: process.env,
+    env: extraEnv ? { ...process.env, ...extraEnv } : process.env,
   });
   if (res.error) {
     throw new Error(`${label} 無法啟動：${res.error.message}`);
@@ -95,9 +95,6 @@ function runStep(label, cmd, args, cwd = WORKSPACE_ROOT) {
   }
 }
 
-/**
- * 驗證目標專案是否合法且非 archived
- */
 function resolveProject(projectName) {
   const registry = loadWorkspaceRegistry();
   const entry = registry.projects.find((p) => p.name === projectName);
@@ -116,9 +113,6 @@ function resolveProject(projectName) {
   return { entry, projectDir, pkg };
 }
 
-/**
- * 測試單一 Port 是否可在 127.0.0.1 綁定（不干擾任何既有服務）
- */
 function isPortAvailable(port) {
   return new Promise((resolve) => {
     const server = net.createServer();
@@ -131,12 +125,8 @@ function isPortAvailable(port) {
   });
 }
 
-/**
- * 自動避開已佔用 Port，尋找一個空閒的本機預覽 Port
- */
 async function findAvailablePort(preferredPort) {
   const base = Number.isInteger(preferredPort) && preferredPort >= 1024 ? preferredPort : 3100;
-  // 若首選 Port 空閒就直接使用，否則從 base + 100 起自動避讓（最多嘗試 50 個）
   if (await isPortAvailable(base)) return base;
   for (let offset = 100; offset < 150; offset += 1) {
     const candidate = base + offset;
@@ -147,9 +137,6 @@ async function findAvailablePort(preferredPort) {
   throw new Error(`無法在 ${base} 附近找到可用預覽 Port`);
 }
 
-/**
- * 輪詢等待本機預覽服務健康端點回傳 HTTP 200
- */
 async function waitForHealth(baseUrl, healthPath, childProcess) {
   const url = `${baseUrl}${healthPath}`;
   const deadline = Date.now() + HEALTH_WAIT_TIMEOUT_MS;
@@ -170,9 +157,6 @@ async function waitForHealth(baseUrl, healthPath, childProcess) {
   throw new Error(`等待預覽服務就緒逾時（${HEALTH_WAIT_TIMEOUT_MS / 1000}s）：${url}`);
 }
 
-/**
- * 安全關閉本次暫時啟動的預覽子行程（僅針對本腳本啟動的 child，絕不誤殺既有服務）
- */
 async function stopPreviewServer(child) {
   if (!child || child.exitCode !== null) return;
   try {
@@ -197,16 +181,82 @@ async function stopPreviewServer(child) {
 }
 
 /**
- * 執行快速版檢查（ops:status + 指定專案的 tsc 與 build）
+ * 檢查 Next.js 首屏 First Load JS（Gzip）預算（上限 250 KB）
+ * 讀取 .next/build-manifest.json 統計共用 rootMainFiles/polyfillFiles 與各路由 chunk 的實際 Gzip 體積
  */
+function checkFirstLoadJsBudget(projectName, projectDir) {
+  const manifestPath = path.join(projectDir, '.next', 'build-manifest.json');
+  if (!fs.existsSync(manifestPath)) return;
+
+  try {
+    const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+    const nextDir = path.join(projectDir, '.next');
+    const gzipSizeCache = new Map();
+
+    const getGzipBytes = (relAsset) => {
+      if (typeof relAsset !== 'string' || !relAsset.endsWith('.js')) return 0;
+      if (gzipSizeCache.has(relAsset)) return gzipSizeCache.get(relAsset);
+      const absPath = path.join(nextDir, relAsset);
+      if (!fs.existsSync(absPath)) {
+        gzipSizeCache.set(relAsset, 0);
+        return 0;
+      }
+      const bytes = zlib.gzipSync(fs.readFileSync(absPath)).length;
+      gzipSizeCache.set(relAsset, bytes);
+      return bytes;
+    };
+
+    const sharedFiles = new Set([
+      ...(Array.isArray(manifest.polyfillFiles) ? manifest.polyfillFiles : []),
+      ...(Array.isArray(manifest.rootMainFiles) ? manifest.rootMainFiles : []),
+      ...(Array.isArray(manifest.pages?.['/_app']) ? manifest.pages['/_app'] : []),
+    ]);
+
+    let sharedGzipBytes = 0;
+    for (const f of sharedFiles) sharedGzipBytes += getGzipBytes(f);
+
+    const exceededRoutes = [];
+    const pages = manifest.pages && typeof manifest.pages === 'object' ? manifest.pages : {};
+    for (const [route, files] of Object.entries(pages)) {
+      if (!Array.isArray(files)) continue;
+      const routeSet = new Set([...sharedFiles, ...files]);
+      let routeBytes = 0;
+      for (const f of routeSet) routeBytes += getGzipBytes(f);
+      if (routeBytes > FIRST_LOAD_JS_BUDGET_BYTES) {
+        exceededRoutes.push({ route, kb: (routeBytes / 1024).toFixed(1) });
+      }
+    }
+
+    const sharedKb = (sharedGzipBytes / 1024).toFixed(1);
+    if (sharedGzipBytes > FIRST_LOAD_JS_BUDGET_BYTES || exceededRoutes.length > 0) {
+      console.warn(
+        `\n⚠️ [First Load JS 預算告警] ${projectName} 共用首屏 JS=${sharedKb} KB (門檻 <= 250 KB)`
+      );
+      for (const r of exceededRoutes) {
+        console.warn(`   - 路由 ${r.route}: ${r.kb} KB (超過 250 KB 預算)`);
+      }
+    } else {
+      console.log(
+        `\n✅ [First Load JS 預算] ${projectName} 共用首屏 JS=${sharedKb} KB (<= 250 KB 門檻)`
+      );
+    }
+  } catch (err) {
+    console.warn(`\n⚠️ 無法解析 ${projectName} 的 .next/build-manifest.json：${err?.message || err}`);
+  }
+}
+
 function runFastVerify(projectInfo) {
+  if (!projectInfo && !hasWorkspaceRegistry()) {
+    console.log('\nℹ️ 尚未建立 workspace-registry.json（首次使用可執行 npm run setup），已略過本機 Port 巡檢與專案清單校驗。');
+    return;
+  }
+
   runStep('1. 本機健康與 Port 巡檢（ops:status）', 'node', [path.join(WORKSPACE_ROOT, 'scripts', 'ops.mjs'), 'status']);
 
   if (!projectInfo) {
-    // 未指定專案時，額外驗證 workspace-registry.json 可正常解析
-    const reg = loadWorkspaceRegistry();
+    const reg = loadWorkspaceRegistry({ optional: true });
     console.log(`\n✅ workspace-registry.json 校驗通過（共登記 ${reg.projects.length} 個專案）。`);
-    console.log('💡 提示：加上 --project=<專案名> 可同步執行該專案的 npx tsc --noEmit 與 npm run build。');
+    console.log('💡 提示：加上 --project=<專案名> 可同步執行該專案的 npx tsc --noEmit、npm run build 與 First Load JS 預算檢查。');
     return;
   }
 
@@ -219,14 +269,12 @@ function runFastVerify(projectInfo) {
 
   if (pkg?.scripts?.build) {
     runStep(`3. 正式建置檢查（${entry.name}）`, 'npm', ['run', 'build'], projectDir);
+    checkFirstLoadJsBudget(entry.name, projectDir);
   } else {
     console.log(`\nℹ️ ${entry.name} 未定義 build 腳本，略過建置檢查。`);
   }
 }
 
-/**
- * 執行完整版檢查（verify → 自動起站 → test:prod → verify:rwd → 乾淨清理）
- */
 async function runFullVerify(opts) {
   const targetName = opts.project || DEFAULT_FULL_PROJECT;
   const projectInfo = resolveProject(targetName);
@@ -234,10 +282,8 @@ async function runFullVerify(opts) {
 
   console.log(`\n🚀 啟動發版完整驗收（verify:full）｜目標專案：${entry.name}`);
 
-  // 步驟 1：先執行日常快速版（ops:status + tsc + build）
   runFastVerify(projectInfo);
 
-  // 步驟 2：自動避開已佔用 Port，啟動本機預覽服務
   const freePort = await findAvailablePort(entry.port || 3100);
   const healthPath = entry.healthPath || '/api/health';
   const baseUrl = `http://127.0.0.1:${freePort}`;
@@ -253,19 +299,25 @@ async function runFullVerify(opts) {
     ? ['start', '-H', '127.0.0.1', '-p', String(freePort)]
     : ['next', 'start', '-H', '127.0.0.1', '-p', String(freePort)];
 
+  const ephemeralSmokeSecret =
+    process.env.SMOKE_TEST_SECRET?.trim() || crypto.randomBytes(24).toString('hex');
+
   const previewChild = spawn(startCmd, startArgs, {
     cwd: projectDir,
     stdio: ['ignore', 'pipe', 'pipe'],
-    env: { ...process.env, PORT: String(freePort), HOSTNAME: '127.0.0.1' },
+    env: {
+      ...process.env,
+      PORT: String(freePort),
+      HOSTNAME: '127.0.0.1',
+      SMOKE_TEST_SECRET: ephemeralSmokeSecret,
+    },
   });
 
-  // 捕捉預覽服務關鍵錯誤輸出，方便排查
   let stderrTail = '';
   previewChild.stderr?.on('data', (chunk) => {
     stderrTail = (stderrTail + chunk.toString()).slice(-1500);
   });
 
-  // 確保收到中斷訊號時也能清理暫時啟動的子行程
   const handleSignal = async (sig) => {
     await stopPreviewServer(previewChild);
     process.exit(sig === 'SIGINT' ? 130 : 143);
@@ -278,7 +330,6 @@ async function runFullVerify(opts) {
     await waitForHealth(baseUrl, healthPath, previewChild);
     console.log(`✅ 預覽服務已就緒（PID=${previewChild.pid}）`);
 
-    // 步驟 3：執行冒煙與併發壓測（複用 test:prod 腳本）
     runStep(
       `4. 冒煙與併發壓測（test:prod -> ${baseUrl}）`,
       'node',
@@ -289,10 +340,10 @@ async function runFullVerify(opts) {
         `--stages=${opts.stages}`,
         `--duration=${opts.duration}`,
       ],
-      WORKSPACE_ROOT
+      WORKSPACE_ROOT,
+      { SMOKE_TEST_SECRET: ephemeralSmokeSecret }
     );
 
-    // 步驟 4：執行跨視口弱網檢查（若專案有專屬 verify:rwd 則優先呼叫，否則使用通用版）
     if (pkg?.scripts?.['verify:rwd']) {
       runStep(
         `5. 跨視口與弱網檢查（專案專屬 verify:rwd -> ${baseUrl}）`,
