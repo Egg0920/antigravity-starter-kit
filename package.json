@@ -8,6 +8,7 @@
     "setup": "node scripts/setup.mjs",
     "ops": "node scripts/ops.mjs",
     "ops:status": "node scripts/ops.mjs status",
+    "ops:info": "node scripts/ops.mjs info",
     "ops:incidents": "node scripts/ops.mjs incidents",
     "ops:clean": "node scripts/ops.mjs clean",
     "audit:all": "node scripts/audit-projects.mjs",

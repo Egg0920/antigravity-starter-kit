@@ -1,13 +1,15 @@
 #!/usr/bin/env node
 /**
  * 工作區核心鐵律自動守門腳本（通用零依賴版）
- * 檢查項目（6 項自動守門 + --fix 自動修復）：
+ * 檢查項目（8 項自動守門 + --fix 自動修復）：
  * 1. 比對 workspace-registry.json 中 tier: "archived" / readOnly: true 的目錄，若 git status --porcelain 有異動則 fail。
  * 2. 掃描追蹤檔（以及尚未追蹤的新腳本/設定檔）是否誤用 `--set-env-vars`（排除檢查腳本本身與說明文件）。
  * 3. 若已建立 workspace-registry.json，檢查根目錄是否有未入冊的專案目錄。
  * 4. active-cloud 專案之 src/app/api/health/route.ts 強制包含 export const dynamic = 'force-dynamic'。
  * 5. active-cloud 專案之 src/middleware.ts 若有搜尋引擎 UA 白名單，強制限定於非 /api/ 之 GET/HEAD 路由。
  * 6. GEMINI.md 檔案大小嚴格 <= 3,500 bytes（確保極簡常駐憲法不膨脹）。
+ * 7. .ai/HANDOFF.md 檔案大小嚴格 <= 4,096 bytes（防交接板無限膨脹）。
+ * 8. 活躍專案的 docs/spec.md 不得被該專案 .gitignore 忽略。
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -19,6 +21,8 @@ const REGISTRY_PATH = path.join(ROOT, "workspace-registry.json");
 const FORBIDDEN_FLAG = "--set-env-vars";
 const GEMINI_MAX_BYTES = 3500;
 const GEMINI_TARGETS = ["GEMINI.md"];
+const HANDOFF_MAX_BYTES = 4096;
+const HANDOFF_TARGET = ".ai/HANDOFF.md";
 
 const SELF_RELATIVE_PATH = "scripts/check-guardrails.mjs";
 const IGNORED_ENV_SCAN_FILES = new Set([
@@ -224,6 +228,52 @@ function checkGeminiByteLimit() {
   return oversized;
 }
 
+function checkHandoffByteLimit() {
+  const absPath = path.join(ROOT, HANDOFF_TARGET);
+  if (!fs.existsSync(absPath)) return null;
+  const size = fs.statSync(absPath).size;
+  if (size > HANDOFF_MAX_BYTES) {
+    return { filePath: HANDOFF_TARGET, size, limit: HANDOFF_MAX_BYTES };
+  }
+  return null;
+}
+
+function checkSpecIgnoredInActiveProjects(projects) {
+  const ignored = [];
+  for (const p of projects) {
+    if (!p || typeof p.name !== "string") continue;
+    if (p.tier === "archived" || p.readOnly === true || p.tier === "scratch") continue;
+    const projDir = path.join(ROOT, p.name);
+    const specFile = path.join(projDir, "docs", "spec.md");
+    if (!fs.existsSync(specFile)) continue;
+
+    if (fs.existsSync(path.join(projDir, ".git"))) {
+      try {
+        execFileSync("git", ["check-ignore", "-q", "docs/spec.md"], {
+          cwd: projDir,
+          stdio: ["ignore", "ignore", "ignore"],
+        });
+        ignored.push(`${p.name}/docs/spec.md`);
+      } catch {
+        // exit code 1 表示未被忽略（正常）
+      }
+      continue;
+    }
+
+    const gitignorePath = path.join(projDir, ".gitignore");
+    if (fs.existsSync(gitignorePath)) {
+      const lines = fs
+        .readFileSync(gitignorePath, "utf8")
+        .split(/\r?\n/)
+        .map((l) => l.trim());
+      if (lines.includes("docs/spec.md") || lines.includes("/docs/spec.md")) {
+        ignored.push(`${p.name}/docs/spec.md`);
+      }
+    }
+  }
+  return ignored;
+}
+
 function main() {
   const isMockTest = process.argv.includes("--test-mock");
   const isFixMode = process.argv.includes("--fix") && !isMockTest;
@@ -249,6 +299,8 @@ function main() {
   const healthMissingDynamic = isMockTest ? [] : checkCloudHealthForceDynamic(projects);
   const middlewareBypassIssues = isMockTest ? [] : checkMiddlewareBotBypass(projects);
   const geminiOversized = isMockTest ? [] : checkGeminiByteLimit();
+  const handoffOversized = isMockTest ? null : checkHandoffByteLimit();
+  const ignoredSpecFiles = isMockTest ? [] : checkSpecIgnoredInActiveProjects(projects);
 
   const hasFailures =
     codemodReverted.length > 0 ||
@@ -257,14 +309,16 @@ function main() {
     unregisteredDirs.length > 0 ||
     healthMissingDynamic.length > 0 ||
     middlewareBypassIssues.length > 0 ||
-    geminiOversized.length > 0;
+    geminiOversized.length > 0 ||
+    Boolean(handoffOversized) ||
+    ignoredSpecFiles.length > 0;
 
   if (!hasFailures) {
     const registryState = hasRegistryFile()
       ? `登記專案: ${projects.length} 個`
       : "未建立 workspace-registry.json，已略過未入冊目錄檢查";
     console.log(
-      `[check-guardrails] PASS (archived 受保護: ${archivedNames.length} 個，${registryState}，未偵測到 ${FORBIDDEN_FLAG} / health 缺 force-dynamic / middleware UA 繞過 / GEMINI.md 超過 ${GEMINI_MAX_BYTES} bytes)`
+      `[check-guardrails] PASS (archived 受保護: ${archivedNames.length} 個，${registryState}，未偵測到 ${FORBIDDEN_FLAG} / health 缺 force-dynamic / middleware UA 繞過 / GEMINI.md > ${GEMINI_MAX_BYTES}B / HANDOFF.md > ${HANDOFF_MAX_BYTES}B / 活躍專案 docs/spec.md 被忽略)`
     );
     return;
   }
@@ -310,6 +364,16 @@ function main() {
     console.error("\n7. --fix 自動修復後型別檢查失敗並已自動還原的專案：");
     for (const item of codemodReverted) {
       console.error(`   - ${item.project}`);
+    }
+  }
+  if (handoffOversized) {
+    console.error(`\n8. ${HANDOFF_TARGET} 檔案大小超過 ${HANDOFF_MAX_BYTES} bytes 上限（請滾動歸檔至 .ai/archive/）：`);
+    console.error(`   - ${handoffOversized.filePath} (${handoffOversized.size} bytes > ${handoffOversized.limit} bytes)`);
+  }
+  if (ignoredSpecFiles.length > 0) {
+    console.error("\n9. 活躍專案的 docs/spec.md 被該專案 .gitignore 忽略（請移除忽略條目並納入版控）：");
+    for (const f of ignoredSpecFiles) {
+      console.error(`   - ${f}`);
     }
   }
   process.exit(1);

@@ -182,15 +182,19 @@ async function stopPreviewServer(child) {
 
 /**
  * 檢查 Next.js 首屏 First Load JS（Gzip）預算（上限 250 KB）
- * 讀取 .next/build-manifest.json 統計共用 rootMainFiles/polyfillFiles 與各路由 chunk 的實際 Gzip 體積
+ * - App Router 專案（存在 .next/app-build-manifest.json）：
+ *   僅以 build-manifest.json 的 rootMainFiles 作為共用基準（排除 pages['/_app'] 與 polyfillFiles），
+ *   逐一聯集計算 app-build-manifest.json 中所有 *\/page 路由的真實 Gzip 體積。
+ * - 純 Pages Router 專案：回退使用 pages['/_app'] 與 manifest.pages 計算。
  */
 function checkFirstLoadJsBudget(projectName, projectDir) {
-  const manifestPath = path.join(projectDir, '.next', 'build-manifest.json');
+  const nextDir = path.join(projectDir, '.next');
+  const manifestPath = path.join(nextDir, 'build-manifest.json');
+  const appManifestPath = path.join(nextDir, 'app-build-manifest.json');
   if (!fs.existsSync(manifestPath)) return;
 
   try {
     const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
-    const nextDir = path.join(projectDir, '.next');
     const gzipSizeCache = new Map();
 
     const getGzipBytes = (relAsset) => {
@@ -206,6 +210,57 @@ function checkFirstLoadJsBudget(projectName, projectDir) {
       return bytes;
     };
 
+    const hasAppRouter = fs.existsSync(appManifestPath);
+
+    if (hasAppRouter) {
+      const appManifest = JSON.parse(fs.readFileSync(appManifestPath, 'utf8'));
+      const rootMainFiles = new Set(
+        Array.isArray(manifest.rootMainFiles) ? manifest.rootMainFiles : []
+      );
+
+      let sharedGzipBytes = 0;
+      for (const f of rootMainFiles) sharedGzipBytes += getGzipBytes(f);
+
+      const appPages =
+        appManifest.pages && typeof appManifest.pages === 'object' ? appManifest.pages : {};
+      const routeStats = [];
+      const exceededRoutes = [];
+
+      for (const [route, files] of Object.entries(appPages)) {
+        if (!route.endsWith('/page') || !Array.isArray(files)) continue;
+        const routeSet = new Set([...rootMainFiles, ...files]);
+        let routeBytes = 0;
+        for (const f of routeSet) routeBytes += getGzipBytes(f);
+        const kb = Number((routeBytes / 1024).toFixed(1));
+        routeStats.push({ route, bytes: routeBytes, kb });
+        if (routeBytes > FIRST_LOAD_JS_BUDGET_BYTES) {
+          exceededRoutes.push({ route, kb: kb.toFixed(1) });
+        }
+      }
+
+      routeStats.sort((a, b) => b.bytes - a.bytes);
+      const maxRoute = routeStats[0];
+      const sharedKb = (sharedGzipBytes / 1024).toFixed(1);
+      const maxSummary = maxRoute
+        ? `，最大路由 ${maxRoute.route}=${maxRoute.kb.toFixed(1)} KB（共 ${routeStats.length} 條 App Router 頁面）`
+        : '';
+
+      if (sharedGzipBytes > FIRST_LOAD_JS_BUDGET_BYTES || exceededRoutes.length > 0) {
+        console.warn(
+          `\n⚠️ [First Load JS 預算告警] ${projectName} App Router 共用 rootMainFiles=${sharedKb} KB${maxSummary} (門檻 <= 250 KB)`
+        );
+        for (const r of exceededRoutes) {
+          console.warn(`   - 路由 ${r.route}: ${r.kb} KB (超過 250 KB 預算)`);
+        }
+      } else {
+        console.log(
+          `\n✅ [First Load JS 預算] ${projectName} App Router 共用 rootMainFiles=${sharedKb} KB${maxSummary} (<= 250 KB 門檻)`
+        );
+      }
+      return;
+    }
+
+    // 純 Pages Router 回退路徑
     const sharedFiles = new Set([
       ...(Array.isArray(manifest.polyfillFiles) ? manifest.polyfillFiles : []),
       ...(Array.isArray(manifest.rootMainFiles) ? manifest.rootMainFiles : []),
@@ -230,18 +285,18 @@ function checkFirstLoadJsBudget(projectName, projectDir) {
     const sharedKb = (sharedGzipBytes / 1024).toFixed(1);
     if (sharedGzipBytes > FIRST_LOAD_JS_BUDGET_BYTES || exceededRoutes.length > 0) {
       console.warn(
-        `\n⚠️ [First Load JS 預算告警] ${projectName} 共用首屏 JS=${sharedKb} KB (門檻 <= 250 KB)`
+        `\n⚠️ [First Load JS 預算告警] ${projectName} Pages Router 共用首屏 JS=${sharedKb} KB (門檻 <= 250 KB)`
       );
       for (const r of exceededRoutes) {
         console.warn(`   - 路由 ${r.route}: ${r.kb} KB (超過 250 KB 預算)`);
       }
     } else {
       console.log(
-        `\n✅ [First Load JS 預算] ${projectName} 共用首屏 JS=${sharedKb} KB (<= 250 KB 門檻)`
+        `\n✅ [First Load JS 預算] ${projectName} Pages Router 共用首屏 JS=${sharedKb} KB (<= 250 KB 門檻)`
       );
     }
   } catch (err) {
-    console.warn(`\n⚠️ 無法解析 ${projectName} 的 .next/build-manifest.json：${err?.message || err}`);
+    console.warn(`\n⚠️ 無法解析 ${projectName} 的 Next.js build manifest：${err?.message || err}`);
   }
 }
 

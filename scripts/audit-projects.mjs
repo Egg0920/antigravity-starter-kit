@@ -9,6 +9,7 @@
  * 用法：
  *   node scripts/audit-projects.mjs              # 巡檢所有 active 專案
  *   node scripts/audit-projects.mjs <project>    # 僅巡檢單一專案
+ *   node scripts/audit-projects.mjs --local-tsc  # 批次對所有 localReadyOnly: true 專案執行 npx tsc --noEmit
  */
 
 import fs from 'node:fs';
@@ -72,14 +73,67 @@ function checkGitDirty(projDir) {
   }
 }
 
+function runLocalTscAudit(registry) {
+  const localProjects = (registry.projects || []).filter((p) => p.localReadyOnly === true);
+  if (localProjects.length === 0) {
+    console.error('❌ workspace-registry.json 中找不到任何 localReadyOnly: true 專案');
+    process.exit(1);
+  }
+
+  console.log(
+    `=== localReadyOnly 專案定期 TypeScript 型別巡檢 (${new Date().toISOString().slice(0, 16)}) ===\n`
+  );
+
+  let passed = 0;
+  let failed = 0;
+
+  for (const p of localProjects) {
+    const projDir = path.resolve(ROOT, p.path || p.name);
+    if (!fs.existsSync(projDir)) {
+      console.log(`❌ ${p.name} (${p.tier}): 目錄不存在`);
+      failed += 1;
+      continue;
+    }
+
+    const tsc = checkTsc(projDir);
+    if (tsc.status === 'ok') {
+      passed += 1;
+      console.log(`✅ ${p.name} (${p.tier}) — tsc --noEmit: 0 errors`);
+    } else if (tsc.status === 'skip') {
+      failed += 1;
+      console.log(`❌ ${p.name} (${p.tier}) — ${tsc.detail}`);
+    } else {
+      failed += 1;
+      console.log(`❌ ${p.name} (${p.tier}) — tsc --noEmit 失敗:`);
+      for (const line of tsc.detail) {
+        console.log(`    ${line}`);
+      }
+    }
+  }
+
+  console.log(`\n摘要：通過 ${passed}/${localProjects.length} | 失敗 ${failed}/${localProjects.length}`);
+  if (failed > 0) {
+    process.exit(1);
+  }
+  console.log(`✅ localReadyOnly 型別巡檢全數通過 (${passed}/${localProjects.length} PASS)`);
+}
+
 function main() {
   if (!fs.existsSync(REGISTRY_PATH)) {
     console.error(`❌ 找不到 ${REGISTRY_PATH}，請先執行 npm run setup 生成本機設定檔。`);
     process.exit(1);
   }
 
-  const targetName = process.argv[2];
+  const args = process.argv.slice(2);
+  const isLocalTsc = args.includes('--local-tsc');
+  const targetName = args.find((a) => !a.startsWith('-'));
   const registry = JSON.parse(fs.readFileSync(REGISTRY_PATH, 'utf8'));
+
+  if (isLocalTsc) {
+    runLocalTscAudit(registry);
+    return;
+  }
+
   const projects = (registry.projects || []).filter(
     (p) => p.tier?.startsWith('active-') && (!targetName || p.name === targetName)
   );

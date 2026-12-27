@@ -36,10 +36,17 @@ export function isTransientNoiseError({ message = '', stackTrace = '', errorType
 }
 
 /**
- * 將動態數值正規化（時間戳、動態 Port、請求 ID、UUID 等），用於產生穩定的 SHA-256 指紋
+ * 將動態數值正規化（時間戳、動態 Port、請求 ID、UUID、URL query string、舊疾復發與狀態前綴等），
+ * 用於產生穩定的 SHA-256 指紋，避免同根因事件因動態參數或狀態字眼拆成多筆
  */
 export function normalizeForFingerprint(text = '') {
   return String(text || '')
+    // 剝離 [舊疾復發 #<NUM>] 重複復發標籤
+    .replace(/\[舊疾復發\s*#(?:\d+|<NUM>)\]\s*/gi, '')
+    // 剝離 URL query string（含動態參數），僅保留 scheme://host/path
+    .replace(/(https?:\/\/[^\s?)"'<>]+)\?[^\s)"'<>]*/gi, '$1')
+    // 剝離 failed / degraded 狀態前綴（例如 "(failed, " / "(degraded, " / "failed: "）
+    .replace(/\b(?:failed|degraded)\s*(?:[:,]\s*)?/gi, '')
     .replace(/\d{4}-\d{2}-\d{2}[T\s]\d{2}:\d{2}:\d{2}(?:\.\d+)?Z?/g, '<TS>')
     .replace(/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi, '<UUID>')
     .replace(/\b(?:req|request|trace|span|corr|correlation)[_-]?id\s*[:=]\s*[\w-]+/gi, '<REQ_ID>')

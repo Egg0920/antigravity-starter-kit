@@ -1,12 +1,14 @@
 #!/usr/bin/env node
 /**
- * 通用跨視口 RWD 與 Slow 3G 弱網自動化驗證腳本
+ * 通用跨視口 RWD、零依賴 A11y 探針、WebKit 行動冒煙與 Slow 3G 弱網自動化驗證腳本
  * - 供沒有專屬 verify:rwd 腳本的 Next.js 專案復用
- * - 檢查 5 大極端視口：零 pageerror、零橫向溢出（scrollWidth <= innerWidth + 1）、CLS <= 0.1、圖片體積上限、行動觸控熱區與 <html lang>
+ * - 檢查 5 大極端視口：零 pageerror、零橫向溢出（scrollWidth <= innerWidth + 1）
+ * - 內建 4 項確定性 DOM 無障礙檢查（零外部套件依賴）：img alt、純圖示互動元素標籤、表單控制項關聯 label、重複 DOM id
+ * - 輕量 WebKit 行動視口（375x667）冒煙檢查（未安裝 binary 時明確輸出 WARN: WEBKIT_SKIPPED）
  * - 以 CDP 模擬 Slow 3G（400 kbps / 150 kbps / RTT 400ms）確認首屏可於門檻內完成載入
  *
  * 用法：
- *   node scripts/verify-rwd.mjs --url http://127.0.0.1:3000
+ *   node scripts/verify-rwd.mjs --url http://127.0.0.1:3010
  */
 
 import fs from 'node:fs';
@@ -88,6 +90,74 @@ async function launchChromium(pw) {
   }
 }
 
+function findCachedWebKit() {
+  const cacheRoot = path.join(os.homedir(), 'Library', 'Caches', 'ms-playwright');
+  const dirs = fs.existsSync(cacheRoot) ? fs.readdirSync(cacheRoot).sort().reverse() : [];
+  for (const d of dirs) {
+    if (d.startsWith('webkit-')) {
+      const p = path.join(cacheRoot, d, 'pw_run.sh');
+      if (fs.existsSync(p)) return p;
+    }
+  }
+  return undefined;
+}
+
+async function runWebKitSmokeCheck(pw, url) {
+  if (!pw.webkit || typeof pw.webkit.launch !== 'function') {
+    console.warn('  ⚠️ WARN: WEBKIT_SKIPPED (目前 Playwright 模組未提供 webkit 引擎)');
+    return { skipped: true, passed: true };
+  }
+
+  let webkitBrowser;
+  try {
+    webkitBrowser = await pw.webkit.launch({ headless: true });
+  } catch (err) {
+    const fallback = findCachedWebKit();
+    if (fallback) {
+      try {
+        webkitBrowser = await pw.webkit.launch({ headless: true, executablePath: fallback });
+      } catch (fallbackErr) {
+        const reason = String(fallbackErr?.message || fallbackErr).split('\n')[0];
+        console.warn(`  ⚠️ WARN: WEBKIT_SKIPPED (${reason})`);
+        return { skipped: true, passed: true };
+      }
+    } else {
+      const reason = String(err?.message || err).split('\n')[0];
+      console.warn(`  ⚠️ WARN: WEBKIT_SKIPPED (${reason})`);
+      return { skipped: true, passed: true };
+    }
+  }
+
+  try {
+    const ctx = await webkitBrowser.newContext({
+      viewport: { width: 375, height: 667 },
+      deviceScaleFactor: 2,
+      isMobile: true,
+    });
+    const page = await ctx.newPage();
+    const pageErrors = [];
+    page.on('pageerror', (e) => pageErrors.push(String(e)));
+
+    const res = await page.goto(url, { waitUntil: 'networkidle', timeout: 30_000 });
+    await page.waitForTimeout(250);
+    const status = res ? res.status() : 0;
+    const dims = await page.evaluate(() => ({
+      scrollWidth: document.documentElement.scrollWidth,
+      innerWidth: window.innerWidth,
+    }));
+    const overflow = dims.scrollWidth > dims.innerWidth + 1;
+    const ok = status === 200 && !overflow && pageErrors.length === 0;
+
+    console.log(
+      `  ${ok ? '✅' : '❌'} WebKit 行動冒煙      (375x667) | HTTP ${status} | 溢出=${overflow ? '是' : '否'} | 錯誤=${pageErrors.length}`
+    );
+    await ctx.close();
+    return { skipped: false, passed: ok };
+  } finally {
+    await webkitBrowser.close();
+  }
+}
+
 async function main() {
   const { url } = parseArgs(process.argv.slice(2));
   if (!url) {
@@ -162,6 +232,20 @@ async function main() {
         const htmlLang = (document.documentElement.getAttribute('lang') || '').trim();
         const smallTouchTargets = [];
 
+        const isVisible = (el) => {
+          if (!el || el.closest('[aria-hidden="true"]')) return false;
+          const style = window.getComputedStyle(el);
+          if (
+            style.display === 'none' ||
+            style.visibility === 'hidden' ||
+            Number.parseFloat(style.opacity || '1') === 0
+          ) {
+            return false;
+          }
+          const rect = el.getBoundingClientRect();
+          return rect.width > 0 && rect.height > 0;
+        };
+
         if (shouldCheckTouch) {
           const nodes = document.querySelectorAll('button, a, [role="button"]');
           for (const el of nodes) {
@@ -189,18 +273,96 @@ async function main() {
           }
         }
 
+        // A11y 探針 (a): 可見 <img> 必有 alt 屬性（裝飾圖允許 alt=""，完全缺屬性即告警）
+        const missingImgAlt = [];
+        for (const img of document.querySelectorAll('img')) {
+          if (!isVisible(img)) continue;
+          if (!img.hasAttribute('alt')) {
+            const src = (img.getAttribute('src') || 'inline').slice(0, 48);
+            missingImgAlt.push(`img[src="${src}"]`);
+          }
+        }
+
+        // A11y 探針 (b): 可見純圖示互動元素（無文字節點的 button / a）必具 aria-label、aria-labelledby 或 title
+        const unlabeledIconControls = [];
+        for (const el of document.querySelectorAll('button, a')) {
+          if (!isVisible(el)) continue;
+          const text = (el.textContent || '').replace(/\s+/g, '').trim();
+          if (text.length > 0) continue;
+          const imgWithAlt = el.querySelector('img[alt]:not([alt=""])');
+          if (imgWithAlt) continue;
+          const ariaLabel = (el.getAttribute('aria-label') || '').trim();
+          const ariaLabelledBy = (el.getAttribute('aria-labelledby') || '').trim();
+          const title = (el.getAttribute('title') || '').trim();
+          if (!ariaLabel && !ariaLabelledBy && !title) {
+            const hint = (el.getAttribute('href') || el.getAttribute('type') || el.className || '')
+              .toString()
+              .replace(/\s+/g, ' ')
+              .trim()
+              .slice(0, 36);
+            unlabeledIconControls.push(`${el.tagName.toLowerCase()}${hint ? `[${hint}]` : ''}`);
+          }
+        }
+
+        // A11y 探針 (c): 可見表單控制項必具對應 <label for>、aria-label、aria-labelledby 或包裹於 <label>
+        const unlabeledFormControls = [];
+        for (const el of document.querySelectorAll('input:not([type="hidden"]), select, textarea')) {
+          if (!isVisible(el)) continue;
+          const ariaLabel = (el.getAttribute('aria-label') || '').trim();
+          const ariaLabelledBy = (el.getAttribute('aria-labelledby') || '').trim();
+          const wrappedByLabel = Boolean(el.closest('label'));
+          const id = (el.getAttribute('id') || '').trim();
+          let hasForLabel = false;
+          if (id) {
+            try {
+              hasForLabel = Boolean(document.querySelector(`label[for="${CSS.escape(id)}"]`));
+            } catch {
+              hasForLabel = Boolean(document.querySelector(`label[for="${id.replace(/"/g, '\\"')}"]`));
+            }
+          }
+          if (!ariaLabel && !ariaLabelledBy && !wrappedByLabel && !hasForLabel) {
+            const tag = el.tagName.toLowerCase();
+            const hint = (el.getAttribute('name') || el.getAttribute('placeholder') || el.getAttribute('type') || 'unnamed')
+              .slice(0, 32);
+            unlabeledFormControls.push(`${tag}[${hint}]`);
+          }
+        }
+
+        // A11y 探針 (d): 頁面不得存在重複的非空 DOM id
+        const idCounts = new Map();
+        for (const el of document.querySelectorAll('[id]')) {
+          const id = (el.getAttribute('id') || '').trim();
+          if (!id) continue;
+          idCounts.set(id, (idCounts.get(id) || 0) + 1);
+        }
+        const duplicateIds = [];
+        for (const [id, count] of idCounts.entries()) {
+          if (count > 1) duplicateIds.push(`#${id}(x${count})`);
+        }
+
         return {
           scrollWidth: document.documentElement.scrollWidth,
           innerWidth: window.innerWidth,
           cls,
           htmlLang,
           smallTouchTargets,
+          a11y: {
+            missingImgAlt,
+            unlabeledIconControls,
+            unlabeledFormControls,
+            duplicateIds,
+          },
         };
       }, { shouldCheckTouch: checkTouchTargets, minTouchPx: MOBILE_TOUCH_MIN_PX });
 
       const overflow = metrics.scrollWidth > metrics.innerWidth + 1;
       const clsFailed = metrics.cls > CLS_MAX_THRESHOLD;
       const langMissing = metrics.htmlLang.length === 0;
+      const a11yWarnCount =
+        metrics.a11y.missingImgAlt.length +
+        metrics.a11y.unlabeledIconControls.length +
+        metrics.a11y.unlabeledFormControls.length +
+        metrics.a11y.duplicateIds.length;
       const imageWarns = [];
       const imageFails = [];
       for (const [imgUrl, bytes] of imageSizeMap.entries()) {
@@ -223,13 +385,33 @@ async function main() {
       if (!ok) allPassed = false;
 
       console.log(
-        `  ${ok ? '✅' : '❌'} ${vp.name.padEnd(18)} (${vp.width}x${vp.height}) | HTTP ${status} | 溢出=${overflow ? '是' : '否'} | CLS=${metrics.cls} (${clsFailed ? 'FAIL>0.1' : 'OK'}) | lang=${metrics.htmlLang || '缺漏'} | 圖超標=${imageFails.length}F/${imageWarns.length}W | 錯誤=${pageErrors.length}`
+        `  ${ok ? '✅' : '❌'} ${vp.name.padEnd(18)} (${vp.width}x${vp.height}) | HTTP ${status} | 溢出=${overflow ? '是' : '否'} | CLS=${metrics.cls} (${clsFailed ? 'FAIL>0.1' : 'OK'}) | lang=${metrics.htmlLang || '缺漏'} | A11y告警=${a11yWarnCount} | 圖超標=${imageFails.length}F/${imageWarns.length}W | 錯誤=${pageErrors.length}`
       );
       for (const item of imageFails) {
         console.error(`     ❌ [圖片過大 FAIL] ${item}`);
       }
       for (const item of imageWarns) {
         console.warn(`     ⚠️ [圖片體積告警] ${item}`);
+      }
+      if (metrics.a11y.missingImgAlt.length > 0) {
+        console.warn(
+          `     ⚠️ [A11y img 缺 alt] (${metrics.a11y.missingImgAlt.length} 項): ${metrics.a11y.missingImgAlt.slice(0, 6).join(', ')}${metrics.a11y.missingImgAlt.length > 6 ? ' ...' : ''}`
+        );
+      }
+      if (metrics.a11y.unlabeledIconControls.length > 0) {
+        console.warn(
+          `     ⚠️ [A11y 純圖示控制項缺標籤] (${metrics.a11y.unlabeledIconControls.length} 項): ${metrics.a11y.unlabeledIconControls.slice(0, 6).join(', ')}${metrics.a11y.unlabeledIconControls.length > 6 ? ' ...' : ''}`
+        );
+      }
+      if (metrics.a11y.unlabeledFormControls.length > 0) {
+        console.warn(
+          `     ⚠️ [A11y 表單控制項缺 label] (${metrics.a11y.unlabeledFormControls.length} 項): ${metrics.a11y.unlabeledFormControls.slice(0, 6).join(', ')}${metrics.a11y.unlabeledFormControls.length > 6 ? ' ...' : ''}`
+        );
+      }
+      if (metrics.a11y.duplicateIds.length > 0) {
+        console.warn(
+          `     ⚠️ [A11y 重複 DOM id] (${metrics.a11y.duplicateIds.length} 項): ${metrics.a11y.duplicateIds.slice(0, 6).join(', ')}${metrics.a11y.duplicateIds.length > 6 ? ' ...' : ''}`
+        );
       }
       if (checkTouchTargets && metrics.smallTouchTargets.length > 0) {
         console.warn(
@@ -268,11 +450,15 @@ async function main() {
       `  ${slowOk ? '✅' : '❌'} Slow 3G 首屏載入     (375x667) | 耗時=${elapsedMs}ms (門檻 <= ${SLOW_3G_MAX_MS}ms) | 錯誤=${slowErrors.length}`
     );
     await slowCtx.close();
+
+    // 3. 輕量 WebKit 行動視口 (375x667) 冒煙檢查
+    const webkitResult = await runWebKitSmokeCheck(pw, url);
+    if (!webkitResult.passed) allPassed = false;
   } finally {
     await browser.close();
   }
 
-  console.log(`\n結果：${allPassed ? '✅ PASS（5 大視口與 Slow 3G 弱網皆通過）' : '❌ FAIL（偵測到版面溢出、錯誤或逾時）'}\n`);
+  console.log(`\n結果：${allPassed ? '✅ PASS（5 大視口、A11y 探針、WebKit 冒煙與 Slow 3G 弱網皆完成檢查）' : '❌ FAIL（偵測到版面溢出、錯誤或逾時）'}\n`);
   if (!allPassed) process.exit(1);
 }
 

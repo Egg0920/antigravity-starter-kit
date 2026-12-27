@@ -5,6 +5,7 @@
  *
  * 用法：
  *   node scripts/ops.mjs status          # 查看本機服務與 Port 狀態
+ *   node scripts/ops.mjs info <project>  # 僅輸出指定單一專案的註冊資訊（省 Token）
  *   node scripts/ops.mjs incidents       # 檢視精簡版異常佇列
  *   node scripts/ops.mjs clean           # 清理暫存檔（加 --ports 可釋放開發 Port）
  */
@@ -173,6 +174,39 @@ function cmdClean(args) {
   console.log(`✅ 清理完成（共處理 ${removedCount} 項）。`);
 }
 
+function cmdInfo(args) {
+  const registry = loadRegistry();
+  const projects = Array.isArray(registry.projects) ? registry.projects : [];
+  const rawName = (args.find((a) => !a.startsWith('-')) || '').trim();
+  const isJson = args.includes('--json');
+
+  if (!rawName) {
+    console.log('用法：npm run ops:info -- <project> [--json]\n\n已登記專案一覽：');
+    for (const p of projects) {
+      const portTag = p.port ? `:${p.port}` : '-';
+      console.log(`  - ${p.name.padEnd(24)} [${p.tier}] ${portTag}`);
+    }
+    return;
+  }
+
+  const target = projects.find(
+    (p) => p.name === rawName || p.cloudRunService === rawName
+  );
+  if (!target) {
+    console.error(`❌ workspace-registry.json 找不到專案：「${rawName}」`);
+    console.error(`   可用專案：${projects.map((p) => p.name).join(', ')}`);
+    process.exit(1);
+  }
+
+  if (isJson) {
+    console.log(JSON.stringify(target, null, 2));
+    return;
+  }
+
+  console.log(`=== 專案註冊資訊：${target.name} ===`);
+  console.log(JSON.stringify(target, null, 2));
+}
+
 function printHelp() {
   console.log(`統一維運總控 CLI (0 Token)
 
@@ -181,6 +215,7 @@ function printHelp() {
 
 指令:
   status                     查看本機常駐服務與 Port 佔用狀態
+  info <project> [--json]    僅輸出指定單一專案的註冊資訊（避免整份讀 registry）
   incidents                  精簡檢視 logs/incident-queue.jsonl
   incidents --clear-resolved 清除已解決 (resolved/fixed) 的異常紀錄
   clean                      清理暫存 .tmp 檔
@@ -192,6 +227,9 @@ const [, , cmd, ...rest] = process.argv;
 switch (cmd) {
   case 'status':
     cmdStatus();
+    break;
+  case 'info':
+    cmdInfo(rest);
     break;
   case 'incidents':
     cmdIncidents(rest);

@@ -107,9 +107,9 @@ PATTERN_CORS_LOG='(Access-Control-Allow-Origin.*\*|console\.log\(.*\b(token|pass
 run_scan "$PATTERN_CORS_LOG"
 
 echo ""
-echo "=== [4] API POST/PUT/DELETE 缺少驗證或限流關鍵字 ==="
+echo "=== [4] API POST/PUT/PATCH/DELETE 缺少驗證或限流關鍵字 ==="
 list_api_files() {
-  local pat='export async function (POST|PUT|DELETE)|app\.(post|put|delete)\('
+  local pat='export async function (POST|PUT|PATCH|DELETE)|app\.(post|put|patch|delete)\('
   if [ "$USE_RG" -eq 1 ]; then
     rg -l "${RG_EXCLUDES[@]}" "$pat" "$TARGET_DIR" 2>/dev/null || true
   else
@@ -119,7 +119,7 @@ list_api_files() {
 
 list_api_files | while IFS= read -r file; do
   [ -z "$file" ] && continue
-  if ! grep -qE '(rateLimit|limiter|throttle|turnstile|captcha|verifySession|getServerSession|auth|session|verify|middleware)' "$file"; then
+  if ! grep -qE '(rateLimit|limiter|throttle|turnstile|captcha|verifySession|getServerSession|isAuthorizedAdmin|timingSafeEqual|auth|session|verify|middleware)' "$file"; then
     echo "WARN (未偵測到驗證/限流關鍵字): $file"
   fi
 done
@@ -133,14 +133,85 @@ run_scan "$PATTERN_AI"
 echo ""
 echo "=== [6] 套件已知漏洞 ==="
 LOCK_FOUND=0
-find "$TARGET_DIR" -maxdepth 3 -name 'package-lock.json' \
-  -not -path '*/node_modules/*' \
-  -not -path '*/archived/*' \
-  -not -path '*/.next/*' \
-  -not -path '*/.dist*/*' 2>/dev/null | sort | while IFS= read -r lockfile; do
-  LOCK_FOUND=1
+AUDIT_FAIL_COUNT=0
+AUDIT_OFFLINE_COUNT=0
+AUDIT_PASS_COUNT=0
+
+while IFS= read -r lockfile; do
+  [ -z "$lockfile" ] && continue
+  LOCK_FOUND=$((LOCK_FOUND + 1))
   proj_dir="$(dirname "$lockfile")"
   echo "--- 檢查套件漏洞：$proj_dir ---"
-  (cd "$proj_dir" && npm audit --audit-level=high) || true
-done
-echo "檢查完成"
+
+  tmp_out="$(mktemp)"
+  tmp_err="$(mktemp)"
+  (cd "$proj_dir" && npm audit --audit-level=high --json >"$tmp_out" 2>"$tmp_err")
+  audit_rc=$?
+
+  if [ "$audit_rc" -eq 0 ]; then
+    AUDIT_PASS_COUNT=$((AUDIT_PASS_COUNT + 1))
+    echo "PASS: $proj_dir 無 High/Critical 已知漏洞"
+  else
+    audit_verdict="$(node -e '
+      const fs = require("fs");
+      const outRaw = fs.readFileSync(process.argv[1], "utf8").trim();
+      const errRaw = fs.readFileSync(process.argv[2], "utf8").trim();
+      const combined = `${outRaw}\n${errRaw}`;
+      const offlineRe = /(ENOTFOUND|EAI_AGAIN|ETIMEDOUT|ECONNREFUSED|ECONNRESET|EHOSTUNREACH|ENETUNREACH|fetch failed|audit endpoint returned an error|network|socket hang up)/i;
+      try {
+        const parsed = outRaw ? JSON.parse(outRaw) : null;
+        if (parsed && parsed.error) {
+          const code = String(parsed.error.code || "");
+          const summary = String(parsed.error.summary || "");
+          console.log(`OFFLINE|${code || "AUDIT_ERROR"}: ${summary.slice(0, 120)}`);
+          process.exit(0);
+        }
+        const meta = parsed?.metadata?.vulnerabilities;
+        if (meta && typeof meta === "object") {
+          const high = Number(meta.high || 0);
+          const critical = Number(meta.critical || 0);
+          if (high > 0 || critical > 0) {
+            console.log(`VULN|critical=${critical}, high=${high}`);
+            process.exit(0);
+          }
+        }
+      } catch {}
+      if (offlineRe.test(combined) || !outRaw) {
+        console.log(`OFFLINE|${(errRaw || outRaw || "無法連線 npm Registry").split("\n")[0].slice(0, 120)}`);
+      } else {
+        console.log(`VULN|npm audit 非 0 退出且存在未解析漏洞輸出`);
+      }
+    ' "$tmp_out" "$tmp_err")"
+
+    case "$audit_verdict" in
+      VULN\|*)
+        AUDIT_FAIL_COUNT=$((AUDIT_FAIL_COUNT + 1))
+        echo "FAIL: $proj_dir 檢出 High/Critical 漏洞 (${audit_verdict#VULN|})"
+        ;;
+      *)
+        AUDIT_OFFLINE_COUNT=$((AUDIT_OFFLINE_COUNT + 1))
+        echo "WARN_OFFLINE: AUDIT_SKIPPED ($proj_dir — ${audit_verdict#OFFLINE|})"
+        ;;
+    esac
+  fi
+
+  rm -f "$tmp_out" "$tmp_err"
+done < <(
+  find "$TARGET_DIR" -maxdepth 3 -name 'package-lock.json' \
+    -not -path '*/node_modules/*' \
+    -not -path '*/archived/*' \
+    -not -path '*/.next/*' \
+    -not -path '*/.dist*/*' 2>/dev/null | sort
+)
+
+echo ""
+if [ "$LOCK_FOUND" -eq 0 ]; then
+  echo "SKIP: 未找到可掃描的 package-lock.json"
+elif [ "$AUDIT_FAIL_COUNT" -gt 0 ]; then
+  echo "FAIL: 套件漏洞掃描發現 ${AUDIT_FAIL_COUNT} 個專案存在 High/Critical 漏洞（通過 ${AUDIT_PASS_COUNT}、離線略過 ${AUDIT_OFFLINE_COUNT}）"
+  exit 1
+elif [ "$AUDIT_OFFLINE_COUNT" -gt 0 ]; then
+  echo "WARN_OFFLINE: AUDIT_SKIPPED（共 ${AUDIT_OFFLINE_COUNT}/${LOCK_FOUND} 個專案因無外網或 Registry 連線失敗略過掃描，不視為全綠 PASS）"
+else
+  echo "PASS: 共 ${AUDIT_PASS_COUNT}/${LOCK_FOUND} 個專案無 High/Critical 已知漏洞"
+fi
