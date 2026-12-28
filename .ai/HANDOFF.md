@@ -14,3 +14,8 @@
 - 凡涉及前端畫面異動，發版前務必先用本機預覽或預覽環境確認手機與桌面顯示。
 - 提交或發版前先跑 `git status`，確認無踩到其他視窗鎖定中的檔案。
 - 程式碼異動收尾必跑 `npm run verify`（或專案對應的驗證／建置指令）。
+
+## 4. 人工介入／架構升級區（Circuit Breaker）
+<!-- CIRCUIT_BREAKER_START -->
+- （目前無 `CIRCUIT_OPEN (BLOCKED)` 熔斷項目）
+<!-- CIRCUIT_BREAKER_END -->

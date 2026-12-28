@@ -15,6 +15,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { runBaselineCodemod } from "./codemod-baseline.mjs";
+import { checkInvariantGuard, INVARIANT_AUTH_TAG } from "./lib/invariant-guard.mjs";
 
 const ROOT = process.cwd();
 const REGISTRY_PATH = path.join(ROOT, "workspace-registry.json");
@@ -63,6 +64,7 @@ const IGNORED_ROOT_DIRS = new Set([
   "scripts",
   "task-queue",
   "templates",
+  "tests",
 ]);
 
 function runGit(args) {
@@ -301,6 +303,11 @@ function main() {
   const geminiOversized = isMockTest ? [] : checkGeminiByteLimit();
   const handoffOversized = isMockTest ? null : checkHandoffByteLimit();
   const ignoredSpecFiles = isMockTest ? [] : checkSpecIgnoredInActiveProjects(projects);
+  const invariantGuardResult = checkInvariantGuard({
+    repoDir: ROOT,
+    mode: "worktree",
+    mockDiffEntries: isMockTest ? [{ status: "M", filePath: "tests/invariants/workspace-invariants.test.mjs" }] : null,
+  });
 
   const hasFailures =
     codemodReverted.length > 0 ||
@@ -311,14 +318,15 @@ function main() {
     middlewareBypassIssues.length > 0 ||
     geminiOversized.length > 0 ||
     Boolean(handoffOversized) ||
-    ignoredSpecFiles.length > 0;
+    ignoredSpecFiles.length > 0 ||
+    !invariantGuardResult.ok;
 
   if (!hasFailures) {
     const registryState = hasRegistryFile()
       ? `登記專案: ${projects.length} 個`
       : "未建立 workspace-registry.json，已略過未入冊目錄檢查";
     console.log(
-      `[check-guardrails] PASS (archived 受保護: ${archivedNames.length} 個，${registryState}，未偵測到 ${FORBIDDEN_FLAG} / health 缺 force-dynamic / middleware UA 繞過 / GEMINI.md > ${GEMINI_MAX_BYTES}B / HANDOFF.md > ${HANDOFF_MAX_BYTES}B / 活躍專案 docs/spec.md 被忽略)`
+      `[check-guardrails] PASS (archived 受保護: ${archivedNames.length} 個，${registryState}，tests/invariants/ 守衛正常，未偵測到 ${FORBIDDEN_FLAG} / health 缺 force-dynamic / middleware UA 繞過 / GEMINI.md > ${GEMINI_MAX_BYTES}B / HANDOFF.md > ${HANDOFF_MAX_BYTES}B / 活躍專案 docs/spec.md 被忽略)`
     );
     return;
   }
@@ -374,6 +382,12 @@ function main() {
     console.error("\n9. 活躍專案的 docs/spec.md 被該專案 .gitignore 忽略（請移除忽略條目並納入版控）：");
     for (const f of ignoredSpecFiles) {
       console.error(`   - ${f}`);
+    }
+  }
+  if (!invariantGuardResult.ok) {
+    console.error(`\n10. 未授權觸動受保護目錄 tests/invariants/（規格變更須帶 ${INVARIANT_AUTH_TAG} 授權標記）：`);
+    for (const f of invariantGuardResult.touchedFiles) {
+      console.error(`   - [${f.status}] ${f.filePath}`);
     }
   }
   process.exit(1);

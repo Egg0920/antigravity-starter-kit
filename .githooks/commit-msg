@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+MSG_FILE="${1:-}"
+REPO_ROOT="$(git rev-parse --show-toplevel)"
+node "$REPO_ROOT/scripts/lib/invariant-guard.mjs" --mode=commit-msg --repo="$REPO_ROOT" --msg-file="$MSG_FILE"

@@ -4,8 +4,8 @@
 
 ## 1. 常用零 Token CLI 入口
 - 全域維運：`npm run ops:status`｜`npm run audit:all`｜`npm run git:status`｜`npm run scan:security`｜`npm run backup:db`
-- 驗證與壓測：`npm run verify`（含 `check-guardrails`）｜`npm run verify:full`｜`npm run verify:rwd`｜`npm run test:prod`
-- 自動改寫與守門修復：`npm run codemod:dry`｜`npm run codemod:apply`｜`npm run verify:fix`（零 Token AST 腳本，對應 `codemod-baseline.mjs` 與 `check-guardrails.mjs --fix`）
+- 驗證與壓測：`npm run verify`（含 `check-guardrails` 與不變量守衛）｜`npm run verify:full`｜`npm run verify:rwd`｜`npm run test:prod`｜`npm run test:invariants`｜`npm run pipeline:gate`
+- 自動改寫與守門修復：`npm run codemod:dry`｜`npm run codemod:apply`｜`npm run verify:fix`（零 Token AST 腳本，對應 `codemod-baseline.mjs` 與 `check-guardrails.mjs --fix`）｜`npm run hooks:install`
 - 專案開案與審計：`npm run new:project`｜`npm run review:prep`
 
 ## 2. 多視窗協作與交接
@@ -30,5 +30,24 @@
 - **適用邊界**：僅在「建立全新專案」或「規劃跨模組大型新功能」時啟動，避免做到一半才發現範圍沒對齊；修 Bug、微調樣式或明確小任務直接處理。
 - **做法**：寫程式前確認目標、核心功能、不做什麼（Out of Scope）、資料與畫面、驗證標準，寫進該子專案目錄下的 `spec.md`（禁寫根目錄），核准後再動工。
 
-## 5. 驗證
+## 5. AI 整塊開發、分支緩衝與不變量防線
+
+### 5.1 契約優先與整塊開發（Contract-First）
+1. **禁止微切分任務**：單一完整功能（含資料結構、核心邏輯、API／狀態機、UI 互動）必須由單一 Agent 在同一個連貫上下文中一次開發完成，禁止拆成碎票。
+2. **契約先行鎖定（Contract-First）**：動手寫業務實作前，Agent 必須先輸出型別定義、Schema 或狀態機介面契約並通過靜態編譯檢查，鎖定後再全量實作；除錯階段非架構級變更不得破壞已鎖定契約。
+3. **按狀態邊界並行**：僅當兩任務資料流與狀態機完全獨立時，才允許從 `staging` 切出 `feat/<task-name>` 子分支派發 Sub-agent 並行開發。
+
+### 5.2 `staging` 緩衝層與主幹自動晉升／回滾
+1. **分支流向**：開發與修復 Agent 通過本地靜態檢查與單元測試後，一律合併至 `staging`（禁止直接推送或合併至 `main`）。
+2. **自動晉升與回滾（`npm run pipeline:gate`）**：`scripts/pipeline-gate.mjs` 監聽 `staging` 最新提交並執行整合、不變量模擬與無頭冒煙測試；全綠自動 `git checkout main && git merge --ff-only staging`，任一紅燈自動 `git revert --no-edit <bad_commit>` 還原 `staging` 並寫入異常佇列。
+
+### 5.3 只讀不變量測試防線（Immutable Invariants）
+1. 核心業務規則不變量（狀態機合法轉換、數值守恆／期望值、關鍵 API 輸出契約）存放於 `tests/invariants/`。
+2. 一般開發與除錯 Agent **嚴禁修改或刪除** `tests/invariants/` 內任何檔案；由 `.githooks/` 與 `npm run verify`（`scripts/check-guardrails.mjs`）雙重阻斷，僅允許帶有 `[INVARIANT-UPDATE]` 授權標記之規格變更任務修改。
+
+### 5.4 背景巡檢錯誤簽章去重與重試熔斷器
+1. 異常收集以 `Error Type + 核心 Stack Trace 路徑與行號` 雜湊產生唯一 Error Signature，比對未結案佇列僅累加次數與最新日誌，禁止重複建立修復任務。
+2. 同一簽章連續自動修復並驗證失敗達 **3 次** 時，立即熔斷標記為 `CIRCUIT_OPEN (BLOCKED)` 停止派發，並將簽章、3 次嘗試變更摘要與根因推測寫入 `.ai/HANDOFF.md`「人工介入／架構升級區」。
+
+## 6. 驗證
 詳見 [GEMINI.md §3 驗證](./GEMINI.md#3-驗證)。
