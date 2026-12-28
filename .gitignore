@@ -33,3 +33,8 @@ node_modules/
 dist/
 build/
 coverage/
+
+# 額度中斷自動續跑：執行期檢查點與鎖檔不入版控
+.agent/state/active-task.json
+.agent/state/*.tmp
+.agent/state/*.lock

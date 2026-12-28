@@ -37,6 +37,7 @@
     "deploy:bg": "node scripts/deploy-cloudrun-bg.mjs",
     "rollback:bg": "node scripts/rollback-cloudrun-bg.mjs",
     "uptime:probe": "node scripts/uptime-probe.mjs",
+    "auto-resume": "node scripts/auto-resume.mjs",
     "new:project": "node scripts/new-project.mjs",
     "review:prep": "node scripts/review-prep.mjs",
     "review:packet": "node scripts/prepare-review-packet.mjs",

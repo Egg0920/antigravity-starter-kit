@@ -1,0 +1,38 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "active-task.schema.json",
+  "title": "Active Task Checkpoint（額度中斷自動續跑檢查點）",
+  "type": "object",
+  "required": ["schemaVersion", "taskId", "status", "updatedAt", "completedSteps", "remainingSteps"],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "taskId": { "type": "string", "minLength": 1 },
+    "title": { "type": "string" },
+    "status": { "enum": ["IN_PROGRESS", "PAUSED_QUOTA", "COMPLETED", "BLOCKED"] },
+    "updatedAt": { "type": "string", "format": "date-time", "description": "每個原子步驟完成即更新（同時作為心跳）" },
+    "currentStep": { "type": ["string", "null"] },
+    "nextCommand": { "type": ["string", "null"], "description": "下一步指令，僅允許 npm / node / npx 開頭" },
+    "completedSteps": { "type": "array", "items": { "$ref": "#/definitions/step" } },
+    "remainingSteps": { "type": "array", "items": { "$ref": "#/definitions/step" } },
+    "verifyCommand": { "type": "string", "description": "全部步驟完成後的驗收指令，退出碼 0 才標記 COMPLETED" },
+    "retryCount": { "type": "integer", "minimum": 0, "description": "額度退避次數" },
+    "failureCount": { "type": "integer", "minimum": 0, "description": "非額度失敗次數，達 3 熔斷為 BLOCKED" },
+    "nextRetryAt": { "type": ["string", "null"], "format": "date-time" },
+    "lastError": { "type": ["string", "null"] },
+    "resumedAt": { "type": "string" },
+    "completedAt": { "type": "string" },
+    "notifiedAt": { "type": "string", "description": "完成通知已送出時間，防重複推播" }
+  },
+  "definitions": {
+    "step": {
+      "type": "object",
+      "required": ["id", "command"],
+      "properties": {
+        "id": { "type": "string" },
+        "title": { "type": "string" },
+        "command": { "type": "string" },
+        "completedAt": { "type": "string" }
+      }
+    }
+  }
+}

@@ -52,12 +52,18 @@
 ### 5.5 持久化資料 Schema 只增不刪與藍綠回滾相容紀律
 1. **Schema 只增不刪（Additive-only）**：持久化資料與 SQLite Schema 嚴守只增不刪相容紀律，**禁止直接刪除或重命名既有欄位與資料表**（新增欄位須附預設值或允許 `NULL`），確保舊版 Revision 與本機產物快照隨時可無縫回滾。
 2. **藍綠發版與外部存活**：Cloud Run 正式發版使用 `npm run deploy:bg -- --service <project>`（以 `--no-traffic --tag candidate` 探測通過才切流量，失敗保留藍版並寫入 `needs_human`）；線上公開站點由 `npm run uptime:probe` 定期零 Token 探測（連續 2 次失敗才去重告警）。
+3. **部署正式版後自動清理本機測試進程**：凡執行正式環境部署（`deploy:bg` / Cloud Run 推版）且線上全端驗收（`audit:live` / `audit:ui`）通過後，必須自動終止本次任務為了預覽或驗收而啟動的本機暫存 HTTP/Next.js 測試伺服器進程（並確認對應 Port 已釋放），僅保留系統常駐 LaunchAgent 服務，嚴禁將暫存測試伺服器遺留在背景佔用記憶體。
 
 ### 5.6 UI、CSP 與表單雙視窗零報錯驗收紅線
 - 凡涉及 UI 元件、CSP 設定或表單互動異動，上線前除線上端點審計外，必須通過桌面 `1440×900` 與手機 `390×844` 雙視窗零遮擋（固定底部欄與懸浮元件碰撞面積 `0 px²`）及零 `console.error`／`pageerror`／CSP 違規驗收，**嚴禁僅憑 Mock 測試或 Honeypot 200 判定 PASS**（標準指令 `npm run audit:ui`，詳見 [.ai/ENGINEERING_GUARDRAILS.md](./.ai/ENGINEERING_GUARDRAILS.md)）。
 
 ### 5.7 全鏈路說明同步紅線（Code → Rules → Docs/README → Bot Help）
 - 凡新增或修改 CLI 指令、巡檢腳本或系統功能，必須在**同一個 Commit 週期內**同步更新內部規則（`AGENTS.md` / `.ai/ENGINEERING_GUARDRAILS.md` / `docs/rules/`）、對外文件（`README.md` / `docs/`）以及本機通知機器人內建 `/help` 說明並重啟服務，**嚴禁分批補漏**。
+
+### 5.7 額度中斷自動續跑與無感交接（Auto-Resume on Quota Recovery）
+1. **進度即時落盤（Checkpointing）**：多步驟任務每完成一個原子步驟（檔案修改、建置、部署、驗收），必須立即將「當前進度、已完成項、剩餘待辦項與下一步指令」寫入 `.agent/state/active-task.json`（格式見 `.agent/state/active-task.schema.json`；發版任務同步 `release-status.json`）。
+2. **額度恢復零提示接手（Zero-Prompt Auto-Resume）**：任務因 API／模型額度耗盡（429、Quota exceeded、Rate limit）中斷（狀態 `PAUSED_QUOTA`，或 `IN_PROGRESS` 但心跳逾時）後，一旦額度恢復或喚醒探針觸發，系統必須自動讀取最後檢查點並**直接接續執行未完成步驟**，**禁止卡在等待使用者手動輸入「繼續」**。
+3. **機制**：`npm run auto-resume`（`scripts/auto-resume.mjs`，零 Token）由 `remote-agent-bot` 每 5 分鐘輪詢；額度類失敗指數退避（5→10→15 分鐘封頂），非額度失敗 3 次熔斷為 `BLOCKED`，完成後標記 `COMPLETED` 並發 Telegram 通知（僅一次）。
 
 ## 6. 驗證
 詳見 [GEMINI.md §3 驗證](./GEMINI.md#3-驗證)。
