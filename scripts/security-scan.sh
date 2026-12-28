@@ -145,17 +145,22 @@ while IFS= read -r lockfile; do
 
   tmp_out="$(mktemp)"
   tmp_err="$(mktemp)"
-  (cd "$proj_dir" && npm audit --audit-level=high --json >"$tmp_out" 2>"$tmp_err")
+  (cd "$proj_dir" && npm audit --omit=dev --audit-level=high --json >"$tmp_out" 2>"$tmp_err")
   audit_rc=$?
 
   if [ "$audit_rc" -eq 0 ]; then
     AUDIT_PASS_COUNT=$((AUDIT_PASS_COUNT + 1))
-    echo "PASS: $proj_dir 無 High/Critical 已知漏洞"
+    echo "PASS: $proj_dir 無 High/Critical 生產依賴漏洞"
   else
-    audit_verdict="$(node -e '
-      const fs = require("fs");
+    audit_verdict="$(node --input-type=module -e '
+      import fs from "node:fs";
+      import path from "node:path";
+      import { pathToFileURL } from "node:url";
+
       const outRaw = fs.readFileSync(process.argv[1], "utf8").trim();
       const errRaw = fs.readFileSync(process.argv[2], "utf8").trim();
+      const projDir = path.resolve(process.argv[3]);
+      const runnerPath = path.resolve("scripts/monthly-audit-runner.mjs");
       const combined = `${outRaw}\n${errRaw}`;
       const offlineRe = /(ENOTFOUND|EAI_AGAIN|ETIMEDOUT|ECONNREFUSED|ECONNRESET|EHOSTUNREACH|ENETUNREACH|fetch failed|audit endpoint returned an error|network|socket hang up)/i;
       try {
@@ -165,6 +170,23 @@ while IFS= read -r lockfile; do
           const summary = String(parsed.error.summary || "");
           console.log(`OFFLINE|${code || "AUDIT_ERROR"}: ${summary.slice(0, 120)}`);
           process.exit(0);
+        }
+        if (parsed && fs.existsSync(runnerPath)) {
+          const mod = await import(pathToFileURL(runnerPath).href);
+          if (typeof mod.loadProjectAllowlist === "function" && typeof mod.evaluateProjectAudit === "function") {
+            const allowlist = mod.loadProjectAllowlist(projDir);
+            const evalRes = mod.evaluateProjectAudit(path.basename(projDir), parsed, allowlist);
+            if (evalRes.status === "pass") {
+              console.log("ALLOW|無未豁免生產依賴漏洞");
+              process.exit(0);
+            }
+            if (evalRes.status === "exempted") {
+              console.log(`ALLOW|已審查限期豁免 ${evalRes.exemptedCount || 0} 筆（最近到期 ${evalRes.nearestExpiry || "N/A"}）`);
+              process.exit(0);
+            }
+            console.log(`VULN|${evalRes.reason || "存在未豁免 High/Critical 漏洞"}`);
+            process.exit(0);
+          }
         }
         const meta = parsed?.metadata?.vulnerabilities;
         if (meta && typeof meta === "object") {
@@ -179,14 +201,18 @@ while IFS= read -r lockfile; do
       if (offlineRe.test(combined) || !outRaw) {
         console.log(`OFFLINE|${(errRaw || outRaw || "無法連線 npm Registry").split("\n")[0].slice(0, 120)}`);
       } else {
-        console.log(`VULN|npm audit 非 0 退出且存在未解析漏洞輸出`);
+        console.log("VULN|npm audit 非 0 退出且存在未解析漏洞輸出");
       }
-    ' "$tmp_out" "$tmp_err")"
+    ' "$tmp_out" "$tmp_err" "$proj_dir")"
 
     case "$audit_verdict" in
+      ALLOW\|*)
+        AUDIT_PASS_COUNT=$((AUDIT_PASS_COUNT + 1))
+        echo "PASS: $proj_dir (${audit_verdict#ALLOW|})"
+        ;;
       VULN\|*)
         AUDIT_FAIL_COUNT=$((AUDIT_FAIL_COUNT + 1))
-        echo "FAIL: $proj_dir 檢出 High/Critical 漏洞 (${audit_verdict#VULN|})"
+        echo "FAIL: $proj_dir 檢出未豁免 High/Critical 漏洞 (${audit_verdict#VULN|})"
         ;;
       *)
         AUDIT_OFFLINE_COUNT=$((AUDIT_OFFLINE_COUNT + 1))

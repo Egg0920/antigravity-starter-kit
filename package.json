@@ -24,6 +24,7 @@
     "verify:cross-platform": "node scripts/verify-cross-platform.mjs",
     "pipeline:gate": "node scripts/pipeline-gate.mjs",
     "test:invariants": "node --test tests/invariants/*.test.mjs",
+    "test:workflow": "node --test tests/workflow/*.test.mjs",
     "hooks:install": "node scripts/install-hooks.mjs",
     "codemod:dry": "node scripts/codemod-baseline.mjs --dry-run",
     "codemod:apply": "node scripts/codemod-baseline.mjs --apply",

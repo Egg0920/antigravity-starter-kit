@@ -2,6 +2,7 @@
 /**
  * 只讀不變量測試防線守衛（通用零依賴版）
  * - 檢查 worktree、staged（pre-commit）、commit-msg 或提交區間（base..head）是否觸動 tests/invariants/
+ * - 支援 -M rename 偵測與逐筆 commit 檢核，防範 --no-verify 繞過或他筆 commit 漂白
  * - 一般開發與除錯任務嚴禁修改 tests/invariants/，僅允許附帶 [INVARIANT-UPDATE] 授權標記之規格變更任務修改
  */
 import fs from 'node:fs';
@@ -63,12 +64,12 @@ export function collectInvariantDiffFiles(repoDir, options = {}) {
         : { status: item.status || 'M', filePath: String(item.filePath || '') }
     );
   } else if (mode === 'staged' || mode === 'commit-msg') {
-    rawEntries = parseNameStatusOutput(runGitSafe(repoDir, ['diff', '--cached', '--name-status']));
+    rawEntries = parseNameStatusOutput(runGitSafe(repoDir, ['diff', '-M', '--cached', '--name-status']));
   } else if (mode === 'range' && baseRef) {
-    rawEntries = parseNameStatusOutput(runGitSafe(repoDir, ['diff', '--name-status', `${baseRef}..${headRef}`]));
+    rawEntries = parseNameStatusOutput(runGitSafe(repoDir, ['diff', '-M', '--name-status', `${baseRef}..${headRef}`]));
   } else {
-    const staged = parseNameStatusOutput(runGitSafe(repoDir, ['diff', '--cached', '--name-status']));
-    const unstaged = parseNameStatusOutput(runGitSafe(repoDir, ['diff', '--name-status']));
+    const staged = parseNameStatusOutput(runGitSafe(repoDir, ['diff', '-M', '--cached', '--name-status']));
+    const unstaged = parseNameStatusOutput(runGitSafe(repoDir, ['diff', '-M', '--name-status']));
     const untracked = runGitSafe(repoDir, ['ls-files', '--others', '--exclude-standard'])
       .split(/\r?\n/)
       .map((l) => l.trim())
@@ -87,6 +88,41 @@ export function collectInvariantDiffFiles(repoDir, options = {}) {
   return [...dedup.values()];
 }
 
+export function inspectRangeInvariantCommits(repoDir, baseRef, headRef = 'HEAD') {
+  const raw = runGitSafe(repoDir, [
+    'log',
+    '-M',
+    '--name-status',
+    '--format=__AGY_COMMIT__%H%n%B%n__AGY_FILES__',
+    `${baseRef}..${headRef}`,
+  ]);
+  if (!raw.trim()) return [];
+
+  const blocks = raw.split('__AGY_COMMIT__').filter((b) => b.trim());
+  const commits = [];
+  for (const block of blocks) {
+    const markerIdx = block.indexOf('__AGY_FILES__');
+    if (markerIdx === -1) continue;
+    const headerPart = block.slice(0, markerIdx);
+    const filesPart = block.slice(markerIdx + '__AGY_FILES__'.length);
+
+    const firstNewline = headerPart.indexOf('\n');
+    const sha = (firstNewline === -1 ? headerPart : headerPart.slice(0, firstNewline)).trim();
+    const message = firstNewline === -1 ? '' : headerPart.slice(firstNewline + 1).trim();
+    const files = parseNameStatusOutput(filesPart)
+      .map((entry) => ({
+        status: entry.status,
+        filePath: String(entry.filePath || '').replace(/\\/g, '/'),
+      }))
+      .filter((entry) => INVARIANT_DIR_PATTERN.test(entry.filePath));
+
+    if (files.length > 0) {
+      commits.push({ sha, message, authorized: hasInvariantAuthToken(message), files });
+    }
+  }
+  return commits;
+}
+
 export function checkInvariantGuard(options = {}) {
   const {
     repoDir = process.cwd(),
@@ -99,7 +135,23 @@ export function checkInvariantGuard(options = {}) {
     mockDiffEntries = null,
   } = options;
 
-  const touchedFiles = collectInvariantDiffFiles(repoDir, { mode, baseRef, headRef, mockDiffEntries });
+  let touchedFiles = collectInvariantDiffFiles(repoDir, { mode, baseRef, headRef, mockDiffEntries });
+  const rangeInvariantCommits =
+    mode === 'range' && baseRef && !Array.isArray(mockDiffEntries)
+      ? inspectRangeInvariantCommits(repoDir, baseRef, headRef)
+      : [];
+
+  if (touchedFiles.length === 0 && rangeInvariantCommits.length > 0) {
+    const merged = new Map();
+    for (const c of rangeInvariantCommits) {
+      for (const f of c.files) {
+        const key = `${f.status}:${f.filePath}`;
+        if (!merged.has(key)) merged.set(key, f);
+      }
+    }
+    touchedFiles = [...merged.values()];
+  }
+
   if (touchedFiles.length === 0) {
     return { ok: true, authorized: true, authSource: 'none_touched', touchedFiles: [], reason: '未觸動 tests/invariants/' };
   }
@@ -120,7 +172,36 @@ export function checkInvariantGuard(options = {}) {
   }
 
   if (mode === 'range' && baseRef) {
-    const rangeMsg = commitMessage || runGitSafe(repoDir, ['log', '--format=%B', `${baseRef}..${headRef}`]);
+    if (commitMessage) {
+      if (hasInvariantAuthToken(commitMessage)) {
+        return { ok: true, authorized: true, authSource: 'commit_range_message', touchedFiles, reason: `提交區間含 ${INVARIANT_AUTH_TAG}` };
+      }
+      return {
+        ok: false,
+        authorized: false,
+        authSource: null,
+        touchedFiles,
+        reason: `提交區間 ${baseRef}..${headRef} 修改了 tests/invariants/ 且未附帶 ${INVARIANT_AUTH_TAG}`,
+      };
+    }
+
+    const unauthorizedCommits = rangeInvariantCommits.filter((c) => !c.authorized);
+    if (rangeInvariantCommits.length > 0 && unauthorizedCommits.length === 0) {
+      return { ok: true, authorized: true, authSource: 'commit_range_message', touchedFiles, reason: `提交區間內所有觸動不變量提交皆含 ${INVARIANT_AUTH_TAG}` };
+    }
+    if (unauthorizedCommits.length > 0) {
+      const shas = unauthorizedCommits.map((c) => c.sha.slice(0, 7)).join(', ');
+      return {
+        ok: false,
+        authorized: false,
+        authSource: null,
+        touchedFiles,
+        unauthorizedCommits: unauthorizedCommits.map((c) => c.sha),
+        reason: `提交區間 ${baseRef}..${headRef} 偵測到未授權修改 tests/invariants/ 之提交 (${shas})`,
+      };
+    }
+
+    const rangeMsg = runGitSafe(repoDir, ['log', '--format=%B', `${baseRef}..${headRef}`]);
     if (hasInvariantAuthToken(rangeMsg)) {
       return { ok: true, authorized: true, authSource: 'commit_range_message', touchedFiles, reason: `提交區間含 ${INVARIANT_AUTH_TAG}` };
     }
