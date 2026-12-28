@@ -133,9 +133,56 @@ function syncWeeklySnapshot(now, dailyDir, backedUpFiles, weeklyRetentionWeeks) 
   return { weekKey, weeklyDir, snapshotUpdated, removedWeekly };
 }
 
+/**
+ * 僅從根目錄 .env 白名單解析指定的異地同步鍵值（支援單／雙引號去殼），
+ * 絕不讀取、留存或輸出其他任何密鑰變數。
+ */
+function readAllowedKeysFromDotenv(allowedKeys) {
+  const result = {};
+  const envPath = path.join(ROOT, '.env');
+  if (!fs.existsSync(envPath)) return result;
+
+  const allowedSet = new Set(allowedKeys);
+  let content = '';
+  try {
+    content = fs.readFileSync(envPath, 'utf8');
+  } catch {
+    return result;
+  }
+
+  for (const rawLine of content.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith('#')) continue;
+    const eqIndex = line.indexOf('=');
+    if (eqIndex <= 0) continue;
+
+    const key = line.slice(0, eqIndex).trim().replace(/^export\s+/, '');
+    if (!allowedSet.has(key)) continue;
+
+    let value = line.slice(eqIndex + 1).trim();
+    if (
+      (value.startsWith('"') && value.endsWith('"') && value.length >= 2) ||
+      (value.startsWith("'") && value.endsWith("'") && value.length >= 2)
+    ) {
+      value = value.slice(1, -1);
+    }
+    result[key] = value.trim();
+  }
+
+  return result;
+}
+
 function runOptionalOffsiteSync(dailyDir, today, weeklyInfo) {
-  const syncDir = (process.env.BACKUP_SYNC_DIR || '').trim();
-  const gcsBucket = (process.env.BACKUP_SYNC_GCS_BUCKET || '').trim();
+  let syncDir = (process.env.BACKUP_SYNC_DIR || '').trim();
+  let gcsBucket = (process.env.BACKUP_SYNC_GCS_BUCKET || '').trim();
+
+  if (!syncDir || !gcsBucket) {
+    const fallbackEnv = readAllowedKeysFromDotenv(['BACKUP_SYNC_DIR', 'BACKUP_SYNC_GCS_BUCKET']);
+    if (!syncDir && fallbackEnv.BACKUP_SYNC_DIR) syncDir = fallbackEnv.BACKUP_SYNC_DIR;
+    if (!gcsBucket && fallbackEnv.BACKUP_SYNC_GCS_BUCKET) {
+      gcsBucket = fallbackEnv.BACKUP_SYNC_GCS_BUCKET;
+    }
+  }
 
   if (!syncDir && !gcsBucket) {
     console.log(
