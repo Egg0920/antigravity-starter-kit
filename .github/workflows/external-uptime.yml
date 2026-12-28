@@ -1,0 +1,175 @@
+name: External Uptime Monitor
+
+on:
+  schedule:
+    - cron: '*/30 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe-public-sites:
+    name: Probe Public HTTPS Services
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Run independent cloud uptime probe (with 30s retry)
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          ADMIN_TELEGRAM_CHAT_ID: ${{ secrets.ADMIN_TELEGRAM_CHAT_ID }}
+        run: |
+          node - <<'EOF'
+          const fs = require('node:fs');
+
+          const RETRY_DELAY_MS = 30_000;
+          const TIMEOUT_MS = 15_000;
+
+          function isPublicHttpsUrl(raw) {
+            if (typeof raw !== 'string') return false;
+            const trimmed = raw.trim();
+            if (!trimmed.startsWith('https://')) return false;
+            try {
+              const u = new URL(trimmed);
+              const host = u.hostname.toLowerCase();
+              if (
+                host === 'localhost' ||
+                host === '127.0.0.1' ||
+                host === '0.0.0.0' ||
+                host.endsWith('.local') ||
+                host.startsWith('10.') ||
+                host.startsWith('192.168.') ||
+                /^172\.(1[6-9]|2\d|3[0-1])\./.test(host)
+              ) {
+                return false;
+              }
+              return true;
+            } catch {
+              return false;
+            }
+          }
+
+          function collectTargets() {
+            const targets = [];
+            const seen = new Set();
+            const projectMap = new Map();
+            const ignored = new Set();
+
+            const addTarget = (id, baseUrl, healthPath) => {
+              if (!isPublicHttpsUrl(baseUrl)) return;
+              const cleanBase = baseUrl.trim().replace(/\/+$/, '');
+              const cleanPath = (healthPath || '/api/health').startsWith('/')
+                ? (healthPath || '/api/health')
+                : `/${healthPath}`;
+              const url = `${cleanBase}${cleanPath}`;
+              if (seen.has(url)) return;
+              seen.add(url);
+              targets.push({ id, url });
+            };
+
+            if (fs.existsSync('workspace-registry.json')) {
+              const reg = JSON.parse(fs.readFileSync('workspace-registry.json', 'utf8'));
+              for (const p of reg.projects || []) {
+                if (!p || !p.name) continue;
+                if (p.tier === 'archived' || p.readOnly === true || p.tier === 'scratch') {
+                  ignored.add(p.name);
+                  continue;
+                }
+                projectMap.set(p.name, p);
+                const directUrl = p.hosting?.productionUrl || p.productionUrl || p.publicUrl || '';
+                if (directUrl) addTarget(p.name, directUrl, p.healthPath || '/api/health');
+              }
+            }
+
+            if (fs.existsSync('release-status.json')) {
+              const rel = JSON.parse(fs.readFileSync('release-status.json', 'utf8'));
+              for (const [key, svc] of Object.entries(rel.services || {})) {
+                const name = svc?.id || key;
+                if (ignored.has(name)) continue;
+                const regEntry = projectMap.get(name);
+                const healthPath = regEntry?.healthPath || (svc?.type === 'daemon' ? '/health' : '/api/health');
+                const url = svc?.cloudRun?.url || svc?.productionUrl || svc?.publicUrl || '';
+                if (url) addTarget(name, url, healthPath);
+              }
+            }
+
+            return targets;
+          }
+
+          async function probeOnce(target) {
+            const started = Date.now();
+            try {
+              const res = await fetch(target.url, {
+                method: 'GET',
+                headers: { Accept: 'application/json' },
+                signal: AbortSignal.timeout(TIMEOUT_MS),
+              });
+              const latencyMs = Date.now() - started;
+              const body = await res.text();
+              let jsonOk = false;
+              try {
+                const parsed = JSON.parse(body);
+                jsonOk = Boolean(parsed && typeof parsed === 'object' && parsed.ok === true);
+              } catch {
+                jsonOk = false;
+              }
+              const ok = res.status === 200 && jsonOk;
+              return { ...target, ok, status: res.status, latencyMs, detail: ok ? `HTTP 200 (${latencyMs}ms)` : `HTTP ${res.status} (jsonOk=${jsonOk})` };
+            } catch (err) {
+              return { ...target, ok: false, status: null, latencyMs: Date.now() - started, detail: err?.message || String(err) };
+            }
+          }
+
+          async function notifyTelegramIfConfigured(failures) {
+            const token = String(process.env.TELEGRAM_BOT_TOKEN || '').trim();
+            const chatId = String(process.env.ADMIN_TELEGRAM_CHAT_ID || '').trim();
+            if (!token || !chatId) return;
+            const lines = failures.map((f) => `- ${f.id}: ${f.url} (${f.detail})`).join('\n');
+            try {
+              await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ chat_id: chatId, text: `🚨 [Cloud Uptime Alert]\n${lines}` }),
+                signal: AbortSignal.timeout(10_000),
+              });
+            } catch {
+              console.error('Telegram notification degraded');
+            }
+          }
+
+          (async () => {
+            const targets = collectTargets();
+            if (targets.length === 0) {
+              console.log('No public HTTPS targets configured.');
+              return;
+            }
+            const round1 = await Promise.all(targets.map(probeOnce));
+            const firstFailures = round1.filter((r) => !r.ok);
+            for (const r of round1) {
+              console.log(`${r.ok ? '✅' : '⚠️'} [Round 1] ${r.id}: ${r.detail}`);
+            }
+            if (firstFailures.length === 0) return;
+
+            await new Promise((resolve) => setTimeout(resolve, RETRY_DELAY_MS));
+            const round2 = await Promise.all(firstFailures.map((f) => probeOnce({ id: f.id, url: f.url })));
+            const persistent = round2.filter((r) => !r.ok);
+            for (const r of round2) {
+              console.log(`${r.ok ? '✅' : '❌'} [Round 2] ${r.id}: ${r.detail}`);
+            }
+            if (persistent.length > 0) {
+              await notifyTelegramIfConfigured(persistent);
+              process.exit(1);
+            }
+          })().catch((err) => {
+            console.error(err?.message || err);
+            process.exit(1);
+          });
+          EOF

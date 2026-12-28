@@ -66,7 +66,7 @@ export function findDbFiles(dir, depth = 0, maxDepth = 4, found = []) {
 
 export function verifySqliteIntegrity(dbFilePath, { execFileSyncImpl = execFileSync, timeoutMs = 30_000 } = {}) {
   if (!dbFilePath || !fs.existsSync(dbFilePath)) {
-    return { ok: false, output: '', error: `備份檔不存在：${dbFilePath}` };
+    return { ok: false, output: '', tables: [], queriedTable: null, rowCount: null, error: `備份檔不存在：${dbFilePath}` };
   }
   try {
     const raw = execFileSyncImpl('sqlite3', [dbFilePath, 'PRAGMA integrity_check;'], {
@@ -76,10 +76,38 @@ export function verifySqliteIntegrity(dbFilePath, { execFileSyncImpl = execFileS
     });
     const output = String(raw || '').trim();
     const lines = output.split(/\r?\n/).map((l) => l.trim().toLowerCase()).filter(Boolean);
-    const ok = lines.length === 1 && lines[0] === 'ok';
-    return { ok, output, ...(ok ? {} : { error: `PRAGMA integrity_check 未通過：${output || '(empty)'}` }) };
+    const integrityOk = lines.length === 1 && lines[0] === 'ok';
+    if (!integrityOk) {
+      return { ok: false, output, tables: [], queriedTable: null, rowCount: null, error: `PRAGMA integrity_check 未通過：${output || '(empty)'}` };
+    }
+
+    const tablesRaw = execFileSyncImpl(
+      'sqlite3',
+      [dbFilePath, "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name;"],
+      { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: timeoutMs }
+    );
+    const tables = String(tablesRaw || '').split(/\r?\n/).map((t) => t.trim()).filter(Boolean);
+
+    let queriedTable = null;
+    let rowCount = null;
+    if (tables.length > 0) {
+      queriedTable = tables[0];
+      const safeIdent = `"${queriedTable.replace(/"/g, '""')}"`;
+      const countRaw = execFileSyncImpl('sqlite3', [dbFilePath, `SELECT COUNT(*) FROM ${safeIdent};`], {
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'pipe'],
+        timeout: timeoutMs,
+      });
+      const parsedCount = Number.parseInt(String(countRaw || '').trim(), 10);
+      if (!Number.isInteger(parsedCount) || parsedCount < 0) {
+        return { ok: false, output, tables, queriedTable, rowCount: null, error: `查詢驗證失敗：${queriedTable}` };
+      }
+      rowCount = parsedCount;
+    }
+
+    return { ok: true, output, tables, queriedTable, rowCount };
   } catch (err) {
-    return { ok: false, output: '', error: `sqlite3 PRAGMA integrity_check 執行失敗：${err?.message || String(err)}` };
+    return { ok: false, output: '', tables: [], queriedTable: null, rowCount: null, error: `sqlite3 完整性／查詢驗證執行失敗：${err?.message || String(err)}` };
   }
 }
 

@@ -3,8 +3,8 @@
 與 [GEMINI.md](./GEMINI.md) 互補，提供跨 Agent 多視窗並行協作邊界與常用零 Token CLI 入口。核心鐵律、寫碼紀律與驗證規則請直接見 [GEMINI.md](./GEMINI.md)。
 
 ## 1. 常用零 Token CLI 入口
-- 全域維運：`npm run ops:status`｜`npm run audit:all`｜`npm run git:status`｜`npm run scan:security`｜`npm run backup:db`（含 `PRAGMA integrity_check` 與 30 天滾動清理）｜`npm run uptime:probe`（每 15 分鐘零 Token 外部存活探針）
-- 驗證與壓測：`npm run verify`（含 `check-guardrails` 與不變量守衛）｜`npm run verify:full`｜`npm run verify:rwd`｜`npm run test:prod`｜`npm run test:invariants`｜`npm run pipeline:gate`｜`npm run deploy:bg -- --service <project>`（Cloud Run 零停機藍綠切換＋`--max-instances` 封頂）
+- 全域維運：`npm run ops:status`｜`npm run ops:bootstrap -- --check`（DR 環境校驗與排程範本比對）｜`npm run ops:test-alert -- --dry-run`（告警通道實測）｜`npm run audit:all`｜`npm run audit:gcp`（GCP 成本與現網唯讀稽核）｜`npm run git:status`｜`npm run scan:security`｜`npm run backup:db`（含 `PRAGMA integrity_check`、查詢級還原驗證與 30 天滾動清理）｜`npm run uptime:probe`（每 15 分鐘零 Token 外部存活探針）
+- 驗證與壓測：`npm run verify`（含 `check-guardrails` 與不變量守衛）｜`npm run verify:full`｜`npm run verify:rwd`｜`npm run test:prod`｜`npm run test:invariants`｜`npm run pipeline:gate`｜`npm run deploy:bg -- --service <project>`（Cloud Run 零停機藍綠切換＋`smokePaths`＋`--max-instances` 封頂）｜`npm run rollback:bg -- --service <project>`（一鍵秒級回滾至上一穩定版）
 - 自動改寫與守門修復：`npm run codemod:dry`｜`npm run codemod:apply`｜`npm run verify:fix`（零 Token AST 腳本，對應 `codemod-baseline.mjs` 與 `check-guardrails.mjs --fix`）｜`npm run hooks:install`
 - 專案開案與審計：`npm run new:project`｜`npm run review:prep`｜`npm run review:packet`（零 Token 打包 Diff＋不變量狀態並複製剪貼簿）
 

@@ -32,6 +32,11 @@ const IGNORED_ENV_SCAN_FILES = new Set([
   "scripts/release-with-audit.mjs",
   "scripts/auto-heal.mjs",
 ]);
+const IGNORED_BG_DEPLOY_SCAN_FILES = new Set([
+  SELF_RELATIVE_PATH,
+  ".vscode/settings.json",
+  "scripts/deploy-cloudrun-bg.mjs",
+]);
 const IGNORED_WALK_DIRS = new Set([
   ".git",
   ".next",
@@ -295,6 +300,92 @@ export function checkForbiddenEnvFlag({ rootDir = ROOT, projects = null } = {}) 
   return violations;
 }
 
+const DIRECT_GCLOUD_DEPLOY_RE = /(?:^|[\s"'`;&|(])(?:gcloud|\$\{?GCLOUD_BIN\}?)["']?\s+run\s+deploy\b/;
+
+export function checkDirectCloudRunDeploy({ rootDir = ROOT, projects = null } = {}) {
+  const activeProjects = Array.isArray(projects)
+    ? projects
+    : fs.existsSync(path.join(rootDir, "workspace-registry.json"))
+      ? (JSON.parse(fs.readFileSync(path.join(rootDir, "workspace-registry.json"), "utf8")).projects || [])
+      : [];
+
+  const archivedSet = new Set(
+    activeProjects
+      .filter((p) => p && (p.tier === "archived" || p.readOnly === true) && typeof p.name === "string")
+      .map((p) => p.name)
+  );
+
+  const candidates = new Set();
+  if (fs.existsSync(path.join(rootDir, ".git"))) {
+    try {
+      const trackedRaw = runGit(["ls-files"], rootDir);
+      const untrackedRaw = runGit(["ls-files", "--others", "--exclude-standard"], rootDir);
+      for (const rel of [...trackedRaw.split(/\r?\n/), ...untrackedRaw.split(/\r?\n/)]) {
+        if (rel) candidates.add(rel.replace(/\\/g, "/"));
+      }
+    } catch {
+      for (const rel of collectScannableFilesUnderDir(rootDir, rootDir)) {
+        candidates.add(rel);
+      }
+    }
+  } else {
+    for (const rel of collectScannableFilesUnderDir(rootDir, rootDir)) {
+      candidates.add(rel);
+    }
+  }
+
+  for (const p of activeProjects) {
+    if (!p || typeof p.name !== "string") continue;
+    if (p.tier === "archived" || p.readOnly === true || p.tier === "scratch") continue;
+    const projDir = path.join(rootDir, p.name);
+    if (!fs.existsSync(projDir)) continue;
+    for (const rel of collectScannableFilesUnderDir(projDir, rootDir)) {
+      candidates.add(rel);
+    }
+  }
+
+  const violations = [];
+  for (const relPath of candidates) {
+    const normalized = relPath.replace(/\\/g, "/");
+    if (IGNORED_BG_DEPLOY_SCAN_FILES.has(normalized)) continue;
+    if (normalized.startsWith("tests/") || normalized.includes("/tests/")) continue;
+    const topSegment = normalized.split("/")[0];
+    if (archivedSet.has(topSegment)) continue;
+    if (!shouldScanFile(normalized)) continue;
+
+    const absPath = path.join(rootDir, normalized);
+    if (!fs.existsSync(absPath)) continue;
+    const stat = fs.statSync(absPath);
+    if (!stat.isFile() || stat.size > 1024 * 1024) continue;
+
+    const content = fs.readFileSync(absPath, "utf8");
+    if (!/run\s+deploy\b/.test(content)) continue;
+
+    const lines = content.split(/\r?\n/);
+    for (let i = 0; i < lines.length; i += 1) {
+      const trimmed = lines[i].trim();
+      if (!trimmed || trimmed.startsWith("#") || trimmed.startsWith("//") || trimmed.startsWith("*")) continue;
+      if (!DIRECT_GCLOUD_DEPLOY_RE.test(trimmed)) continue;
+
+      let commandBlock = trimmed;
+      let j = i;
+      while (j < lines.length - 1 && /\\\s*$/.test(lines[j])) {
+        j += 1;
+        commandBlock += " " + lines[j].trim();
+      }
+      if (!/--no-traffic\b/.test(commandBlock)) {
+        violations.push({
+          filePath: normalized,
+          line: i + 1,
+          text: commandBlock.replace(/\s+/g, " ").slice(0, 140),
+        });
+      }
+      i = j;
+    }
+  }
+  return violations;
+}
+
 function checkGeminiByteLimit() {
   const oversized = [];
   for (const relPath of GEMINI_TARGETS) {
@@ -375,6 +466,7 @@ function main() {
 
   const archivedViolations = checkArchivedModifications(archivedNames, mockStatus);
   const envFlagViolations = isMockTest ? [] : checkForbiddenEnvFlag({ rootDir: ROOT, projects });
+  const directDeployViolations = isMockTest ? [] : checkDirectCloudRunDeploy({ rootDir: ROOT, projects });
   const unregisteredDirs = isMockTest ? [] : checkUnregisteredProjectDirs(projects);
   const healthMissingDynamic = isMockTest ? [] : checkCloudHealthForceDynamic(projects);
   const middlewareBypassIssues = isMockTest ? [] : checkMiddlewareBotBypass(projects);
@@ -391,6 +483,7 @@ function main() {
     codemodReverted.length > 0 ||
     archivedViolations.length > 0 ||
     envFlagViolations.length > 0 ||
+    directDeployViolations.length > 0 ||
     unregisteredDirs.length > 0 ||
     healthMissingDynamic.length > 0 ||
     middlewareBypassIssues.length > 0 ||
@@ -466,6 +559,12 @@ function main() {
     console.error(`\n10. 未授權觸動受保護目錄 tests/invariants/（規格變更須帶 ${INVARIANT_AUTH_TAG} 授權標記）：`);
     for (const f of invariantGuardResult.touchedFiles) {
       console.error(`   - [${f.status}] ${f.filePath}`);
+    }
+  }
+  if (directDeployViolations.length > 0) {
+    console.error("\n11. 偵測到未帶 --no-traffic 的直接 gcloud run deploy（請一律改走藍綠流程 --no-traffic 或 npm run deploy:bg）：");
+    for (const v of directDeployViolations) {
+      console.error(`   - ${v.filePath}:${v.line} -> ${v.text}`);
     }
   }
   process.exit(1);
