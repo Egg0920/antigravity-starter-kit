@@ -37,6 +37,7 @@ gcloud run services update-traffic <service> \
 ```
 - 若需精準指定版本，改用 `--to-revisions=<new-revision>=100`。
 - 切流完成後再次確認正式網址 `/api/health` 為 `200`，並於發版紀錄留存外網前／後台連結。
+- **部署正式版後自動清理本機測試進程（強制收尾）**：正式環境部署且線上全端驗收（`audit:live` / `audit:ui`）通過後，必須自動終止本次任務為了預覽或驗收而啟動的本機暫存 HTTP/Next.js 測試伺服器進程（並確認對應 Port 已釋放），僅保留系統常駐 LaunchAgent 服務，嚴禁將暫存測試伺服器遺留在背景佔用記憶體。
 
 ## 3. 資料庫向後相容原則（Expand & Contract）
 藍綠切換期間與緊急回滾當下，**新舊兩個版本的應用程式可能會同時或先後存取同一份資料庫（SQLite / DB）**。因此所有 Schema 異動必採 Expand & Contract 兩階段演進：

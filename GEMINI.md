@@ -10,7 +10,8 @@
 - **Think Before Coding**：動手前先列關鍵假設與取捨，有更簡解法直說；無破壞性缺口即直接推進。
 - **Simplicity First & Surgical Changes**：只寫最少必要程式、僅改任務相關行並維持原風格；禁順手重構或刪舊碼，僅清本次孤立 import/變數。
 - **測試把關**：只測可觀察契約，禁測實作細節或假陽性；測試資料採動態日期。
-- **文件同步與前端預覽**：細則見 `docs/rules/OPS_AND_QUEUE_PROTOCOL.md`。
+- **額度中斷自動續跑**：多步任務每完成一個原子步驟即落盤 `.agent/state/active-task.json`；額度恢復後由 `npm run auto-resume` 直接接續，禁止等使用者輸入「繼續」。
+- **文件同步與前端預覽**：細則見 `docs/rules/OPS_AND_QUEUE_PROTOCOL.md`；正式部署且線上驗收通過後，必須終止本機暫存測試伺服器並確認 Port 釋放。
 
 ## 3. 驗證
 - 同類錯誤第二次出現先加可重複自動檢查再修；確定性修復優先走零 Token AST（`npm run codemod:dry` / `npm run verify:fix`）。
