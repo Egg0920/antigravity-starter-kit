@@ -24,3 +24,6 @@
 
 ## 5. 按需規範索引
 [AGENT_ROUTING_AND_GUARDRAILS.md](docs/rules/AGENT_ROUTING_AND_GUARDRAILS.md)｜[DEPLOY_AND_ROLLBACK.md](docs/rules/DEPLOY_AND_ROLLBACK.md)｜[TESTING_STRATEGY.md](docs/rules/TESTING_STRATEGY.md)｜[DB_AND_API_STANDARDS.md](docs/rules/DB_AND_API_STANDARDS.md)｜[OPS_AND_QUEUE_PROTOCOL.md](docs/rules/OPS_AND_QUEUE_PROTOCOL.md)｜[NEW_PROJECT_BASELINE.md](docs/rules/NEW_PROJECT_BASELINE.md)｜[M4_RESOURCE_AND_CONCURRENCY.md](docs/rules/M4_RESOURCE_AND_CONCURRENCY.md)｜[FRONTEND_PERF_BUDGET.md](docs/rules/FRONTEND_PERF_BUDGET.md)｜[COMPLIANCE_AND_A11Y_CHECKLIST.md](docs/rules/COMPLIANCE_AND_A11Y_CHECKLIST.md)｜[RED_TEAM_AUDIT_TEMPLATE.md](docs/rules/RED_TEAM_AUDIT_TEMPLATE.md)
+
+## 內版結案與批次雲端部署規範（Local-First, Batch Deploy）
+預設僅做本地驗收（`tsc`+`build`、Playwright 雙主題×雙視口）、清暫存進程、`commit` 並 `push origin main`；**禁預設部署 `deploy:bg`**。僅明確收到「進版／批次上線」指令才批次發布。詳見 [LOCAL_FIRST_BATCH_DEPLOY.md](docs/rules/LOCAL_FIRST_BATCH_DEPLOY.md)。
