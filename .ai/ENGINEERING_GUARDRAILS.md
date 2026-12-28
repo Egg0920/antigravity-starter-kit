@@ -21,3 +21,10 @@
 3. `npm run test:workflow`（自動化維運腳本單元測試）
 4. `npm run audit:all` / 線上端點審計
 5. `npm run audit:ui`（雙視窗 UI、零遮擋與零 Console/CSP 實測）
+
+## 4. 全鏈路說明同步紅線（Code → Rules → Docs/README → Bot Help）
+- **同週期強制同步**：凡新增或修改 CLI 指令、巡檢腳本或系統功能，必須在**同一個 Commit 週期內**同步更新：
+  1. **內部規則**：`AGENTS.md`、`.ai/ENGINEERING_GUARDRAILS.md` 與對應 `docs/rules/*.md`
+  2. **對外文件**：`README.md` 及 `docs/` 總覽文件（`docs/ARCHITECTURE_AND_WORKFLOW.md`、`docs/AI_CONTEXT_HANDOFF.md`）
+  3. **通知機器人說明**：本機通知機器人（如 `sample-local-bot`）內建 `/help` 說明與指令清單，驗證通過後重啟常駐服務確認生效
+- **嚴禁分批補漏**：未完成全鏈路說明同步前不得宣告任務結案。

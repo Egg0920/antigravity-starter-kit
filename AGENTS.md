@@ -56,5 +56,8 @@
 ### 5.6 UI、CSP 與表單雙視窗零報錯驗收紅線
 - 凡涉及 UI 元件、CSP 設定或表單互動異動，上線前除線上端點審計外，必須通過桌面 `1440×900` 與手機 `390×844` 雙視窗零遮擋（固定底部欄與懸浮元件碰撞面積 `0 px²`）及零 `console.error`／`pageerror`／CSP 違規驗收，**嚴禁僅憑 Mock 測試或 Honeypot 200 判定 PASS**（標準指令 `npm run audit:ui`，詳見 [.ai/ENGINEERING_GUARDRAILS.md](./.ai/ENGINEERING_GUARDRAILS.md)）。
 
+### 5.7 全鏈路說明同步紅線（Code → Rules → Docs/README → Bot Help）
+- 凡新增或修改 CLI 指令、巡檢腳本或系統功能，必須在**同一個 Commit 週期內**同步更新內部規則（`AGENTS.md` / `.ai/ENGINEERING_GUARDRAILS.md` / `docs/rules/`）、對外文件（`README.md` / `docs/`）以及本機通知機器人內建 `/help` 說明並重啟服務，**嚴禁分批補漏**。
+
 ## 6. 驗證
 詳見 [GEMINI.md §3 驗證](./GEMINI.md#3-驗證)。
