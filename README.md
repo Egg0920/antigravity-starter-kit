@@ -96,7 +96,7 @@ npm run audit:all      # 檢查所有 active 專案的 TypeScript 型別與 .env
 | `npm run scan:security` | 靜態安全掃描（密鑰外洩、危險指令與設定檢查） |
 | `npm run ops:status` / `ops:incidents` / `ops:clean` | 本機服務與 Port 巡檢、異常佇列檢視與 `.tmp` 清理 |
 | `npm run audit:all` / `git:status` | 跨專案 `.env` / 型別巡檢與多倉 Git 狀態盤點 |
-| `npm run backup:db` | 動態掃描現役專案 SQLite 資料庫並執行 WAL 安全熱備份（預設保留 7 天） |
+| `npm run backup:db` | 動態掃描現役專案 SQLite 資料庫並執行 WAL 安全熱備份（預設保留 7 天；`BACKUP_SYNC_DIR` 與 `BACKUP_SYNC_GCS_BUCKET` 可直接寫入根目錄 `.env`，由 `backup-sqlite.mjs` 透過白名單自動載入異地同步） |
 | `npm run new:project -- <name> --port=<port>` | 一鍵生成標準 Next.js 15 基線專案骨架並自動註冊（支援 `--dry-run`） |
 | `npm run review:prep` | 零 Token 審計前處理：掃描敏感字並輸出精簡 Diff 至 `.tmp/review-diff.patch` |
 
