@@ -68,7 +68,8 @@
 - **Layout 與技術 SEO**：
   - `src/app/layout.tsx` 必設 `<html lang="zh-Hant">`、`export const viewport` 含 `viewportFit: 'cover'`、以及 `metadataBase` 與 `alternates.canonical`。
   - 公開專案必備動態 `src/app/sitemap.ts`、`src/app/robots.ts`（封鎖 `/admin`、`/api/admin/`、`/api/internal/`）與 SSR 首屏 `<h1>` 及逸出 `<`（`.replace(/</g, '\\u003c')`）之 `JSON-LD`。
-- **圖片資產與無障礙（A11y）**：
+- **圖片資產、視覺黃金標準與無障礙（A11y）**：
+  - 全站視覺一律強制遵循工作區黃金標準（`.agents/rules/pm-frontend-ui.md`）：`h-16 sticky top-0 z-50` 頂欄（`w-9 h-9 rounded-xl bg-[#6D4AFF]/[0.12] border-[#6D4AFF]/30` 徽章 ＋ `font-mono font-bold tracking-wider uppercase` 品牌字標）、底部內嵌圓角表單卡片（禁右下角懸浮按鈕）、極簡單列頁尾（`© 2026 Egg STUDIO. All rights reserved.` ＋ `隱私權政策` / `服務條款`），優先複用 Token 與 Lucide 線性圖示，嚴禁另造風格不一的裝飾插圖。
   - 站內自託管圖檔一律轉為 WebP 且單檔 `<= 150KB`（避免壓垮行動 LCP 與容器體積）。
   - 所有互動按鈕與連結遵循 `min-h-[40px]`（至少 `40px` 行動觸控熱區）。
   - 所有表單控制項（`<input>`／`<textarea>`／`<select>`）必具對應 `<label htmlFor="...">`（或明確 `aria-label`），不得僅依賴 `placeholder`。
