@@ -6,7 +6,7 @@
 - 全域維運：`npm run ops:status`｜`npm run audit:all`｜`npm run git:status`｜`npm run scan:security`｜`npm run backup:db`
 - 驗證與壓測：`npm run verify`（含 `check-guardrails` 與不變量守衛）｜`npm run verify:full`｜`npm run verify:rwd`｜`npm run test:prod`｜`npm run test:invariants`｜`npm run pipeline:gate`
 - 自動改寫與守門修復：`npm run codemod:dry`｜`npm run codemod:apply`｜`npm run verify:fix`（零 Token AST 腳本，對應 `codemod-baseline.mjs` 與 `check-guardrails.mjs --fix`）｜`npm run hooks:install`
-- 專案開案與審計：`npm run new:project`｜`npm run review:prep`
+- 專案開案與審計：`npm run new:project`｜`npm run review:prep`｜`npm run review:packet`（零 Token 打包 Diff＋不變量狀態並複製剪貼簿）
 
 ## 2. 多視窗協作與交接
 多視窗並行時以 `.ai/HANDOFF.md` 避免踩踏；單人單視窗的純問答、唯讀檢查或極小修正可豁免寫交接板。

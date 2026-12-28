@@ -32,6 +32,7 @@
     "backup:db": "node scripts/backup-sqlite.mjs",
     "new:project": "node scripts/new-project.mjs",
     "review:prep": "node scripts/review-prep.mjs",
+    "review:packet": "node scripts/prepare-review-packet.mjs",
     "scan:security": "bash scripts/security-scan.sh"
   }
 }
