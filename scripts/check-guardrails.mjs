@@ -14,6 +14,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { runBaselineCodemod } from "./codemod-baseline.mjs";
 import { checkInvariantGuard, INVARIANT_AUTH_TAG } from "./lib/invariant-guard.mjs";
 
@@ -30,6 +31,20 @@ const IGNORED_ENV_SCAN_FILES = new Set([
   SELF_RELATIVE_PATH,
   "scripts/release-with-audit.mjs",
   "scripts/auto-heal.mjs",
+]);
+const IGNORED_WALK_DIRS = new Set([
+  ".git",
+  ".next",
+  ".venv",
+  "node_modules",
+  "dist",
+  "build",
+  "coverage",
+  "backups",
+  "logs",
+  "__pycache__",
+  ".dist.last-good",
+  ".dist.last_good",
 ]);
 const IGNORED_EXTENSIONS = new Set([
   ".md",
@@ -67,9 +82,9 @@ const IGNORED_ROOT_DIRS = new Set([
   "tests",
 ]);
 
-function runGit(args) {
+function runGit(args, cwd = ROOT) {
   return execFileSync("git", args, {
-    cwd: ROOT,
+    cwd,
     encoding: "utf8",
     stdio: ["ignore", "pipe", "pipe"],
   });
@@ -170,32 +185,95 @@ function checkArchivedModifications(archivedNames, mockStatusOutput = null) {
   return violations;
 }
 
-function shouldScanFile(relPath) {
-  if (IGNORED_ENV_SCAN_FILES.has(relPath)) return false;
+export function shouldScanFile(relPath) {
+  const normalized = relPath.replace(/\\/g, "/");
+  if (IGNORED_ENV_SCAN_FILES.has(normalized)) return false;
   if (
-    relPath.includes("node_modules/") ||
-    relPath.includes(".next/") ||
-    relPath.includes("dist/")
+    normalized.includes("node_modules/") ||
+    normalized.includes(".next/") ||
+    normalized.includes("dist/") ||
+    normalized.includes(".venv/")
   ) {
     return false;
   }
-  const ext = path.extname(relPath).toLowerCase();
+  const ext = path.extname(normalized).toLowerCase();
   if (IGNORED_EXTENSIONS.has(ext)) return false;
-  return SCANNABLE_NAME_PATTERN.test(path.basename(relPath));
+  return SCANNABLE_NAME_PATTERN.test(path.basename(normalized));
 }
 
-function checkForbiddenEnvFlag() {
-  const trackedRaw = runGit(["ls-files"]);
-  const untrackedRaw = runGit(["ls-files", "--others", "--exclude-standard"]);
-  const candidates = new Set([
-    ...trackedRaw.split(/\r?\n/).filter(Boolean),
-    ...untrackedRaw.split(/\r?\n/).filter(Boolean),
-  ]);
+function collectScannableFilesUnderDir(baseDir, rootDir, depth = 0, maxDepth = 5, results = []) {
+  if (depth > maxDepth || !fs.existsSync(baseDir)) return results;
+  let entries;
+  try {
+    entries = fs.readdirSync(baseDir, { withFileTypes: true });
+  } catch {
+    return results;
+  }
+  for (const entry of entries) {
+    if (entry.isDirectory()) {
+      if (IGNORED_WALK_DIRS.has(entry.name)) continue;
+      collectScannableFilesUnderDir(path.join(baseDir, entry.name), rootDir, depth + 1, maxDepth, results);
+    } else if (entry.isFile()) {
+      const absPath = path.join(baseDir, entry.name);
+      const relPath = path.relative(rootDir, absPath).replace(/\\/g, "/");
+      if (shouldScanFile(relPath)) {
+        results.push(relPath);
+      }
+    }
+  }
+  return results;
+}
+
+export function checkForbiddenEnvFlag({ rootDir = ROOT, projects = null } = {}) {
+  const activeProjects = Array.isArray(projects)
+    ? projects
+    : fs.existsSync(path.join(rootDir, "workspace-registry.json"))
+      ? (JSON.parse(fs.readFileSync(path.join(rootDir, "workspace-registry.json"), "utf8")).projects || [])
+      : [];
+
+  const archivedSet = new Set(
+    activeProjects
+      .filter((p) => p && (p.tier === "archived" || p.readOnly === true) && typeof p.name === "string")
+      .map((p) => p.name)
+  );
+
+  const candidates = new Set();
+
+  if (fs.existsSync(path.join(rootDir, ".git"))) {
+    try {
+      const trackedRaw = runGit(["ls-files"], rootDir);
+      const untrackedRaw = runGit(["ls-files", "--others", "--exclude-standard"], rootDir);
+      for (const rel of [...trackedRaw.split(/\r?\n/), ...untrackedRaw.split(/\r?\n/)]) {
+        if (rel) candidates.add(rel.replace(/\\/g, "/"));
+      }
+    } catch {
+      for (const rel of collectScannableFilesUnderDir(rootDir, rootDir)) {
+        candidates.add(rel);
+      }
+    }
+  } else {
+    for (const rel of collectScannableFilesUnderDir(rootDir, rootDir)) {
+      candidates.add(rel);
+    }
+  }
+
+  for (const p of activeProjects) {
+    if (!p || typeof p.name !== "string") continue;
+    if (p.tier === "archived" || p.readOnly === true || p.tier === "scratch") continue;
+    const projDir = path.join(rootDir, p.name);
+    if (!fs.existsSync(projDir)) continue;
+    for (const rel of collectScannableFilesUnderDir(projDir, rootDir)) {
+      candidates.add(rel);
+    }
+  }
 
   const violations = [];
   for (const relPath of candidates) {
+    const topSegment = relPath.split("/")[0];
+    if (archivedSet.has(topSegment)) continue;
     if (!shouldScanFile(relPath)) continue;
-    const absPath = path.join(ROOT, relPath);
+
+    const absPath = path.join(rootDir, relPath);
     if (!fs.existsSync(absPath)) continue;
     const stat = fs.statSync(absPath);
     if (!stat.isFile() || stat.size > 1024 * 1024) continue;
@@ -296,7 +374,7 @@ function main() {
   const mockStatus = isMockTest ? ` M ${archivedNames[0]}/index.js\n` : null;
 
   const archivedViolations = checkArchivedModifications(archivedNames, mockStatus);
-  const envFlagViolations = isMockTest ? [] : checkForbiddenEnvFlag();
+  const envFlagViolations = isMockTest ? [] : checkForbiddenEnvFlag({ rootDir: ROOT, projects });
   const unregisteredDirs = isMockTest ? [] : checkUnregisteredProjectDirs(projects);
   const healthMissingDynamic = isMockTest ? [] : checkCloudHealthForceDynamic(projects);
   const middlewareBypassIssues = isMockTest ? [] : checkMiddlewareBotBypass(projects);
@@ -393,4 +471,8 @@ function main() {
   process.exit(1);
 }
 
-main();
+const isDirectRun =
+  process.argv[1] && path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url));
+if (isDirectRun) {
+  main();
+}

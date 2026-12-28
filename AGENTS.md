@@ -3,8 +3,8 @@
 與 [GEMINI.md](./GEMINI.md) 互補，提供跨 Agent 多視窗並行協作邊界與常用零 Token CLI 入口。核心鐵律、寫碼紀律與驗證規則請直接見 [GEMINI.md](./GEMINI.md)。
 
 ## 1. 常用零 Token CLI 入口
-- 全域維運：`npm run ops:status`｜`npm run audit:all`｜`npm run git:status`｜`npm run scan:security`｜`npm run backup:db`
-- 驗證與壓測：`npm run verify`（含 `check-guardrails` 與不變量守衛）｜`npm run verify:full`｜`npm run verify:rwd`｜`npm run test:prod`｜`npm run test:invariants`｜`npm run pipeline:gate`
+- 全域維運：`npm run ops:status`｜`npm run audit:all`｜`npm run git:status`｜`npm run scan:security`｜`npm run backup:db`（含 `PRAGMA integrity_check` 與 30 天滾動清理）｜`npm run uptime:probe`（每 15 分鐘零 Token 外部存活探針）
+- 驗證與壓測：`npm run verify`（含 `check-guardrails` 與不變量守衛）｜`npm run verify:full`｜`npm run verify:rwd`｜`npm run test:prod`｜`npm run test:invariants`｜`npm run pipeline:gate`｜`npm run deploy:bg -- --service <project>`（Cloud Run 零停機藍綠切換＋`--max-instances` 封頂）
 - 自動改寫與守門修復：`npm run codemod:dry`｜`npm run codemod:apply`｜`npm run verify:fix`（零 Token AST 腳本，對應 `codemod-baseline.mjs` 與 `check-guardrails.mjs --fix`）｜`npm run hooks:install`
 - 專案開案與審計：`npm run new:project`｜`npm run review:prep`｜`npm run review:packet`（零 Token 打包 Diff＋不變量狀態並複製剪貼簿）
 
@@ -48,6 +48,10 @@
 ### 5.4 背景巡檢錯誤簽章去重與重試熔斷器
 1. 異常收集以 `Error Type + 核心 Stack Trace 路徑與行號` 雜湊產生唯一 Error Signature，比對未結案佇列僅累加次數與最新日誌，禁止重複建立修復任務。
 2. 同一簽章連續自動修復並驗證失敗達 **3 次** 時，立即熔斷標記為 `CIRCUIT_OPEN (BLOCKED)` 停止派發，並將簽章、3 次嘗試變更摘要與根因推測寫入 `.ai/HANDOFF.md`「人工介入／架構升級區」。
+
+### 5.5 持久化資料 Schema 只增不刪與藍綠回滾相容紀律
+1. **Schema 只增不刪（Additive-only）**：持久化資料與 SQLite Schema 嚴守只增不刪相容紀律，**禁止直接刪除或重命名既有欄位與資料表**（新增欄位須附預設值或允許 `NULL`），確保舊版 Revision 與本機產物快照隨時可無縫回滾。
+2. **藍綠發版與外部存活**：Cloud Run 正式發版使用 `npm run deploy:bg -- --service <project>`（以 `--no-traffic --tag candidate` 探測通過才切流量，失敗保留藍版並寫入 `needs_human`）；線上公開站點由 `npm run uptime:probe` 定期零 Token 探測（連續 2 次失敗才去重告警）。
 
 ## 6. 驗證
 詳見 [GEMINI.md §3 驗證](./GEMINI.md#3-驗證)。
