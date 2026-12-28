@@ -16,7 +16,7 @@
 
 ## 3. 前端、效能與安全硬性門檻
 - **效能與渲染**：首屏 First Load JS `<= 250 KB`（`verify-layered.mjs` 自動檢查）；內建 `PerformanceGovernor` 自適應幀率治理（DPR 上限 `2`、連續低於 45 FPS 自動降級 `high → balanced → lite`）；WebGL Draw Calls `<= 150`。
-- **介面與適配**：5 大極端視口 RWD（`100dvh`、`env(safe-area-inset-*)`、零橫向溢出、`CLS <= 0.1`、圖片體積上限、行動觸控熱區與 `<html lang>`）；低飽和中性色、高留白、去 AI 味視覺。
+- **介面與適配**：5 大極端視口 RWD（`100dvh`、`env(safe-area-inset-*)`、零橫向溢出、`CLS <= 0.1`、圖片體積上限、行動觸控熱區與 `<html lang>`）；凡涉 UI 元件、CSP 設定或表單互動異動，上線前必過 `npm run audit:ui` 雙視窗（`1440×900` & `390×844`）零遮擋（碰撞面積 `0 px²`）與零 `console.error`／`pageerror`／CSP 違規驗收（嚴禁僅憑 Mock 或 Honeypot 200 判定 PASS）；低飽和中性色、高留白、去 AI 味視覺。
 - **安全與防護**：多層反爬蟲 `middleware.ts`（關閉正式環境 Source Maps、封鎖扒站 UA 回 `403`、頁尾隱藏蜜罐自動封 IP）；壓測強制零 `5xx` 與分級 P95 延遲紅線（正式 `/health <= 300ms`、一般頁面/API `<= 1500ms`）。
 - **穩定性、SEO 與合規**：必備 `error.tsx`、`global-error.tsx`、`not-found.tsx` 與局部 `ErrorBoundary` 隔離；技術型 SEO（`sitemap.ts`、`robots.ts`、`canonical`、`JSON-LD`）；上線前通過 20 項法務與 WCAG 2.1 AA 無障礙檢核。
 
@@ -29,6 +29,7 @@
 - `npm run codemod:dry` / `npm run codemod:apply`：確定性 AST 安全基線掃描與套用（含 `tsc` 驗證與失敗自動還原）
 - `npm run test:prod`：零依賴冒煙與階梯式併發壓測（含 P95 延遲紅線）
 - `npm run verify:rwd`：5 大極端視口、CLS、圖片體積、觸控熱區、`<html lang>` 與 Slow 3G 弱網驗收
+- `npm run audit:ui`：雙視窗（`1440×900` & `390×844`）無遮擋（碰撞面積 `0 px²`）與零 Console/CSP 報錯守門
 - `npm run scan:security`：靜態安全掃描
 - `npm run backup:db`：現役專案 SQLite WAL 熱備份與過期清理
 - `npm run new:project -- <name> --port=<port>`：一鍵生成標準 Next.js 15 基線專案

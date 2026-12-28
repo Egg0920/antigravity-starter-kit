@@ -48,6 +48,7 @@
 ## 三、自動化效能、弱網、無障礙與壓測硬門檻
 - **`scripts/verify-layered.mjs`**：`npm run build` 後讀取 `.next/build-manifest.json` 檢查共用與各路由首屏 First Load JS（Gzip `<= 250 KB`）預算告警。
 - **`scripts/verify-rwd.mjs`**：5 大極端視口注入 `CLS <= 0.1`（超過即 `FAIL`）、單張圖片 `> 300 KB` 告警 / `> 500 KB` 直接 `FAIL`、`html[lang]` 非空（缺漏即 `FAIL`）、行動端 `< 32px` 觸控熱區告警，以及 Slow 3G 首屏載入逾時檢查。
+- **`scripts/audit-ui-e2e.mjs`（`npm run audit:ui`）**：針對 UI 元件、CSP 設定或表單互動異動，強制執行桌面 `1440×900` 與手機 `390×844` 雙視窗真實瀏覽器守門，斷言固定底部欄與右下角懸浮元件碰撞面積 `0 px²`、零水平溢出及零 `console.error`／`pageerror`／CSP 違規（嚴禁僅憑 Mock 測試或 Honeypot 200 判定 PASS）。
 - **`scripts/load-and-smoke-test.mjs`**：強制零 `5xx` 並執行分級 P95 延遲紅線（正式環境 `/health <= 300ms`、一般頁面/API `<= 1500ms`；本機模擬放寬至 `<= 3000ms`）。
 - **`docs/rules/` 按需規範清單（共 10 份）**：
   - 代理護欄與驗證部署：`AGENT_ROUTING_AND_GUARDRAILS.md`、`DEPLOY_AND_ROLLBACK.md`、`TESTING_STRATEGY.md`、`RED_TEAM_AUDIT_TEMPLATE.md`

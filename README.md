@@ -32,8 +32,8 @@ Clone 本專案並以 Antigravity（`agy`）開啟工作區後，直接複製以
    把代理分工、藍綠部署、分級驗證、DB/API 安全、前端效能預算、法務與 WCAG 2.1 AA 無障礙、本機資源控管與紅隊審計拆成 10 份獨立規範，僅於觸及領域時按需讀取；搭配終端長輸出 `| tail -n 30` 與 `scripts/lib/context-trimmer.mjs`（過濾 `node_modules/` 堆疊、折疊重複行、截斷 `<= 1,500` 字元），大幅降低上下文膨脹。
 3. **確定性重複修復交由零 Token AST 腳本（`codemod-baseline.mjs`）**
    凡是可 100% 規則化的安全與契約基線（`/api/health` 補 `force-dynamic`、`next.config.*` 補 4 項基礎安全標頭、JSON-LD 逸出 `<`、`<a target="_blank">` 補 `rel`），一律先以 TypeScript Compiler API 執行零 Token AST 改寫，寫入後自動跑 `tsc --noEmit`，型別失敗即自動還原。
-4. **6 道自動化守門與零依賴本地驗收 CLI（`scripts/`）**
-   用純 Node.js ESM 完成封存保護、環境變數防呆、First Load JS（`<= 250 KB`）預算、5 大視口 RWD／CLS／圖檔／熱區／Slow 3G 檢查與階梯式併發壓測（P95 延遲紅線），把 AI 額度留給真正需要思考的架構與寫碼工作。
+4. **自動化守門、雙視窗 UI/CSP 驗收與零依賴本地 CLI（`scripts/`）**
+   用純 Node.js ESM 完成封存保護、環境變數防呆、First Load JS（`<= 250 KB`）預算、5 大視口 RWD／CLS／圖檔／熱區／Slow 3G 檢查、雙視窗（桌面 `1440×900` & 手機 `390×844`）無遮擋與零 Console/CSP 報錯守門（`npm run audit:ui`）與階梯式併發壓測（P95 延遲紅線），把 AI 額度留給真正需要思考的架構與寫碼工作。
 
 ---
 
@@ -62,6 +62,7 @@ npm run codemod:dry    # 零 Token AST 唯讀預覽所有 active-cloud 專案的
 npm run verify:fix     # 自動套用安全基線修復（含 tsc 驗證與失敗自動還原）並重跑守門
 npm run ops:status     # 檢查本機常駐服務與 Port 佔用
 npm run audit:all      # 檢查所有 active 專案的 TypeScript 型別與 .env 鍵名
+npm run audit:ui -- --dry-run # 預覽雙視窗（1440×900 & 390×844）UI/CSP 零報錯守門清單
 ```
 若專案包含 Canvas / WebGL / 互動特效，可直接複製 `templates/frontend/PerformanceGovernor.ts` 到專案的 `src/lib/` 中，自動獲得三檔畫質分級（`high` / `balanced` / `lite`）、DPR 上限鎖定（`<= 2`）與動態 FPS 降級能力。
 
@@ -76,6 +77,12 @@ npm run audit:all      # 檢查所有 active 專案的 TypeScript 型別與 .env
 4. **健康檢查動態契約**：`active-cloud` 之 `src/app/api/health/route.ts` 必含 `export const dynamic = 'force-dynamic'`。
 5. **反爬蟲 UA 白名單邊界**：`src/middleware.ts` 搜尋引擎 UA 白名單必限定於非 `/api/` 之 `GET`/`HEAD` 路由。
 6. **極簡憲法上限**：`GEMINI.md` 檔案大小嚴格 `<= 3,500 bytes`。
+
+### 雙視窗 UI 與零 Console/CSP 守門（`scripts/audit-ui-e2e.mjs`）
+- 凡涉及 UI 元件、CSP 設定或表單互動異動，上線前除線上端點審計外，必須通過 `npm run audit:ui` 真實瀏覽器雙視窗驗收（詳見 `.ai/ENGINEERING_GUARDRAILS.md`），**嚴禁僅憑 Mock 測試或 Honeypot 200 判定 PASS**：
+  1. **雙視窗覆蓋**：桌面 `1440×900` 與手機 `390×844` 皆須零水平溢出（`scrollWidth <= innerWidth + 1`）。
+  2. **零遮擋碰撞紅線**：手機版固定底部欄與右下角懸浮元件矩形碰撞面積必須嚴格為 **`0 px²`**。
+  3. **零錯誤與零 CSP 違規**：全程 `console.error === 0`、`pageerror === 0`、`securitypolicyviolation === 0`。
 
 ### 確定性 AST Codemod（`scripts/codemod-baseline.mjs`）
 - `health-force-dynamic`：自動補齊 `/api/health/route.ts` 之 `export const dynamic = 'force-dynamic'`。
@@ -112,6 +119,7 @@ npm run audit:all      # 檢查所有 active 專案的 TypeScript 型別與 .env
 | `npm run verify:full` | 完整發版驗收：快速版 + 自動避讓 Port 起站 + `test:prod` 壓測 + `verify:rwd` 弱網與視口檢查 |
 | `npm run codemod:dry` / `codemod:apply` | 確定性 AST 安全基線掃描（唯讀預覽 diff／套用並跑 `tsc --noEmit`，失敗自動還原） |
 | `npm run verify:rwd` | 5 大極端視口 RWD、`CLS <= 0.1`、圖片體積上限、行動觸控熱區、`<html lang>` 與 Slow 3G 弱網驗收 |
+| `npm run audit:ui` | 雙視窗（桌面 `1440×900` & 手機 `390×844`）無遮擋（碰撞面積 `0 px²`）與零 `console.error`／`pageerror`／CSP 違規守門（支援 `-- --dry-run` 與 `-- --url https://example.run.app`） |
 | `npm run test:prod` | 零依賴冒煙測試與階梯式高併發壓測（強制零 `5xx` 與分級 P95 延遲紅線） |
 | `npm run scan:security` | 靜態安全掃描（密鑰外洩、危險指令與設定檢查） |
 | `npm run ops:status` / `ops:incidents` / `ops:clean` | 本機服務與 Port 巡檢、異常佇列檢視與 `.tmp` 清理 |
@@ -128,6 +136,9 @@ npm run audit:all      # 檢查所有 active 專案的 TypeScript 型別與 .env
 antigravity-starter-kit/
 ├── GEMINI.md                              # 極簡常駐協作憲法（嚴控 <= 3,500 bytes）
 ├── AGENTS.md                              # 跨 Agent 協作邊界與零 Token CLI 索引
+├── .ai/
+│   ├── ENGINEERING_GUARDRAILS.md          # UI/CSP 雙視窗零遮擋與上線驗收強制紅線
+│   └── HANDOFF.md                         # 多視窗協作交接板（嚴控 <= 4,096 bytes）
 ├── .antigravityignore                     # 索引排除清單（防掃描 node_modules / logs）
 ├── .gitignore                             # 版控忽略清單（防誤傳 .env / .db / backups）
 ├── .env.example                           # 通用環境變數鍵名範本
@@ -151,6 +162,7 @@ antigravity-starter-kit/
 │   ├── setup.mjs                          # 一鍵初始化腳本
 │   ├── ops.mjs                            # 統一維運總控 CLI
 │   ├── audit-projects.mjs                 # 跨專案環境與型別巡檢
+│   ├── audit-ui-e2e.mjs                   # 雙視窗（1440×900 & 390×844）零遮擋與零 Console/CSP 守門範本
 │   ├── git-sync.mjs                       # 多倉 Git 狀態盤點
 │   ├── backup-sqlite.mjs                  # 現役專案 SQLite 安全線上備份
 │   ├── new-project.mjs                    # 一鍵生成 Next.js 15 標準新專案骨架
