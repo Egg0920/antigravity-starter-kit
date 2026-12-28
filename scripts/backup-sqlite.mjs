@@ -254,8 +254,10 @@ function runOptionalOffsiteSync(dailyDir, today, weeklyInfo) {
 
 function main() {
   if (!fs.existsSync(REGISTRY_PATH)) {
-    console.error(`❌ 找不到 ${REGISTRY_PATH}`);
-    process.exit(1);
+    console.log(
+      'ℹ️  尚未建立 workspace-registry.json（請先執行 npm run setup 並登記專案），已略過 SQLite 備份。'
+    );
+    return;
   }
 
   const now = new Date();

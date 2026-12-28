@@ -4,6 +4,26 @@
 
 ---
 
+## Quick Start: 複製這段 Prompt 交給你的 Antigravity 自動架設
+
+Clone 本專案並以 Antigravity（`agy`）開啟工作區後，直接複製以下指令貼給你的 AI 協作夥伴，即可自動完成環境檢查、本機治理初始化與第一個專案建置：
+
+```text
+請幫我初始化這個 Antigravity 工作區，依序完成以下步驟並回報結果：
+
+1. **檢查環境依賴**：
+   - 確認本機已安裝 Node.js >= 20 與 Git（若版本不足請提示升級方式）。
+2. **初始化本機治理設定與 Git 保護**：
+   - 執行 `npm run setup` 建立 `.env`、`workspace-registry.json`、`logs/` 與 `backups/`（若已存在則保留不覆蓋）。
+   - 確認 `.gitignore` 已正確忽略 `.env`、`backups/` 與 `workspace-registry.json`，並視需要協助設定本機 Git pre-commit hook（提交前自動跑 `npm run verify`）。
+   - 執行 `npm run verify` 與 `npm run backup:db`，確認 6 道治理守門與備份腳本在初始狀態下皆能正常通過（exit 0）。
+3. **互動式個人化設定（請先詢問我再動手）**：
+   - 詢問我是否需要設定 SQLite 異地備份目錄（若需要，將路徑寫入本機 `.env` 的 `BACKUP_SYNC_DIR`，嚴禁提交 `.env`）。
+   - 詢問我是否要立刻建立第一個子專案（若需要，請詢問專案名稱與 Port，並執行 `npm run new:project -- <project-name> --port=<port>` 自動生成標準 Next.js 15 骨架並註冊）。
+```
+
+---
+
 ## 核心設計理念（省 Token × 高確定性）
 
 1. **極簡常駐 `GEMINI.md`（嚴格 `<= 3,500 bytes`）**
@@ -23,7 +43,7 @@
 
 ### Step 1：Clone 並執行一鍵初始化
 ```bash
-git clone https://github.com/Egg0920/antigravity-starter-kit.git my-workspace
+git clone https://github.com/your-github-username/antigravity-starter-kit.git my-workspace
 cd my-workspace
 npm run setup
 ```
