@@ -17,6 +17,7 @@
     "ops:test-alert": "node scripts/test-alert-channel.mjs",
     "ops:bootstrap": "node scripts/bootstrap-ops.mjs",
     "audit:all": "node scripts/audit-projects.mjs",
+    "audit:ui": "node scripts/audit-ui-e2e.mjs",
     "audit:gcp": "node scripts/audit-gcp-guardrails.mjs",
     "audit:monthly": "node scripts/monthly-audit-runner.mjs",
     "git:status": "node scripts/git-sync.mjs",

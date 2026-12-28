@@ -6,6 +6,7 @@
 - 線上與本機巡檢：優先讀取 `./workspace-registry.json`，並透過零 Token CLI 執行 `npm run ops:status`、`npm run audit:all`、`npm run git:status` 或 `npm run test:prod`。
 - 手動發版原則：本機完成 `npx tsc --noEmit`、`npm run build` 與跨瀏覽器冒煙驗收後，再由開發者手動執行部署腳本（Cloud Run 一律強制 `--update-env-vars`，嚴禁 `--set-env-vars`），並將紀錄留存於 `logs/releases.jsonl` 與 `docs/RELEASE_LOG.md`。
 - 外部網站部署完成後，必主動列出：可轉傳的**外網前台公開連結**（含主要更新區塊）與**外網後台連結**（如 `/admin`）。
+- **前端預覽與 UI/CSP 上線守門**：UI 異動後先透過本機預覽確認手機與桌面正常，再交由開發者手動發版。**凡涉及 UI 元件、CSP 設定或表單互動異動，上線前除線上端點審計外，必須通過桌面 `1440×900` 與手機 `390×844` 雙視窗零遮擋（固定底部欄與懸浮元件碰撞面積 `0 px²`）及零 `console.error`／`pageerror`／CSP 違規驗收（`npm run audit:ui`／`scripts/audit-ui-e2e.mjs`），嚴禁僅憑 Mock 測試或 Honeypot 200 判定 PASS**（詳見 `.ai/ENGINEERING_GUARDRAILS.md`）。
 
 ## 2. 雙軌自動維運閉環
 - **軌道 A（`config_or_infra`）**：由常駐監控服務每 5 分鐘巡檢，連續失敗即發送通知警報（附冷卻視窗）並零程式碼自動回滾 Cloud Run 舊版或拉起本機服務（0 Token）。

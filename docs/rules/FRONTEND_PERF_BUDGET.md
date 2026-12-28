@@ -55,7 +55,7 @@
 
 ## 8. 跨瀏覽器與弱網自動化驗收基準
 - 發版前須透過跨瀏覽器自動化腳本（依本機可用引擎覆蓋 **Chromium、WebKit、Firefox**）驗證：
-  1. 首頁、選單開合與核心頁面**零 JS Console Error**、**無破圖（`naturalWidth > 0`）**、**無水平捲軸溢出**。
+  1. 首頁、選單開合與核心頁面**零 JS Console Error**、**無破圖（`naturalWidth > 0`）**、**無水平捲軸溢出**；**凡涉及 UI 元件、CSP 設定或表單互動異動，上線前除線上端點審計外，必須通過 `npm run audit:ui`（`scripts/audit-ui-e2e.mjs`）桌面 `1440×900` 與手機 `390×844` 雙視窗零遮擋（固定底部欄與懸浮元件碰撞面積 `0 px²`）及零 `console.error`／`pageerror`／CSP 違規驗收，嚴禁僅憑 Mock 測試或 Honeypot 200 判定 PASS**。
   2. **FPS 渲染幀率與 Draw Calls 紅線**：`scripts/verify-cross-platform.mjs` 於桌面視口（`1280×800`）透過 `?debug=perf` 採樣有效 FPS 時，`< 45 FPS` 告警、`< 30 FPS` 直接判 `FAIL`；3D 場景 Draw Calls `> 150` 直接判 `FAIL`。
   3. **CLS、圖片體積與行動熱區探針（已強制驗證）**：`scripts/verify-rwd.mjs` 於 5 大極端視口檢查 `CLS <= 0.1`（超過即 `FAIL`）、單張 `image/*` 回應 `> 300 KB` 告警 / `> 500 KB` 直接 `FAIL`、`html[lang]` 非空（缺漏即 `FAIL`），並於 `375×667` 與 `360×800` 偵測 `< 32px` 行動觸控熱區告警。
   4. **Slow 3G（400 kbps ↓ / 150 kbps ↑ / RTT 400ms）** 節流下正確顯示載入等待狀態並於門檻內完成渲染，不中斷報錯。
