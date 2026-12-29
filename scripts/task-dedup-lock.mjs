@@ -2,14 +2,20 @@
 /**
  * 改檔前原子級任務去重與範圍衝突鎖（Task Dedup & File Scope Collision Guard）
  *
- * 狀態持久化於 `<workspace>/.ai/active-tasks.json`（支援 `--state <path>` 覆寫供測試隔離）。
+ * 狀態持久化於 `.ai/active-tasks.json`（支援 `--state <path>` 覆寫供測試隔離）。
  * 子命令：
  *   - claim  ：登記新任務前先回收殭屍鎖，再檢查「重複提示詞/意圖」與「同倉檔案範圍衝突」；衝突回傳 exit 2。
+ *              支援 `--preempt` 緊急熱修搶佔旗標：明確標註熱修時可回收同範圍／衝突舊鎖並接管。
  *   - release：依 `--id`、`--pid` 或 `--repo` + `--task` 釋放鎖。
  *   - status ：回收殭屍鎖後輸出目前活躍任務清單。
  *
+ * 豁免操作（免 claim 去重鎖）：
+ *   - 純只讀查詢（`status`、讀檔、日誌檢視）
+ *   - `.ai/release-hold.json` 暫緩狀態切換操作
+ *
  * 用法範例：
- *   node scripts/task-dedup-lock.mjs claim --repo my-workspace --task "修正 auto-resume 邏輯" --scopes "scripts/,AGENTS.md"
+ *   node scripts/task-dedup-lock.mjs claim --repo antigravity --task "修正 auto-resume 邏輯" --scopes "scripts/,AGENTS.md"
+ *   node scripts/task-dedup-lock.mjs claim --preempt --repo antigravity --task "緊急熱修" --scopes "src/"
  *   node scripts/task-dedup-lock.mjs release --id <taskId>
  *   node scripts/task-dedup-lock.mjs status [--json]
  */
@@ -235,6 +241,7 @@ export function claimTask({
   pid = process.pid,
   taskId = null,
   owner = 'agent',
+  preempt = false,
   ttlMs = DEFAULT_TTL_MS,
   now = () => Date.now(),
   pidChecker = isPidAlive,
@@ -251,50 +258,57 @@ export function claimTask({
     const nowMs = now();
     const state = readStateRaw(stateFile);
     const { alive, pruned } = pruneStaleTasks(state.tasks, nowMs, ttlMs, pidChecker);
+    const preempted = [];
+    const remaining = [];
 
-    // 1. 重複提示詞 / 意圖攔截
+    // 1. 重複提示詞 / 意圖與同倉檔案範圍衝突檢查
     for (const existing of alive) {
-      if (existing.repo !== normRepo) continue;
-      if (existing.taskHash === sig.taskHash) {
-        if (pruned.length > 0) {
-          writeStateAtomic(stateFile, { schemaVersion: 1, updatedAt: new Date(nowMs).toISOString(), tasks: alive });
-        }
-        return {
-          ok: false,
-          code: 2,
-          reason: 'duplicate_hash',
-          conflict: existing,
-          pruned,
-          message: formatConflictHeader(existing, `雜湊重複 taskHash=${sig.taskHash}`),
-        };
+      if (existing.repo !== normRepo) {
+        remaining.push(existing);
+        continue;
       }
+      const isHashDup = existing.taskHash === sig.taskHash;
       const metrics = computeOverlap(existing.keywords, sig.keywords);
-      if (metrics.shared >= 2 && (metrics.jaccard >= 0.6 || metrics.overlap >= 0.75)) {
+      const isIntentDup = !isHashDup && metrics.shared >= 2 && (metrics.jaccard >= 0.6 || metrics.overlap >= 0.75);
+      const collisions = findScopeCollisions(normScopes, existing.scopes);
+      const isScopeCollision = collisions.length > 0;
+
+      if (isHashDup || isIntentDup || isScopeCollision) {
+        if (preempt) {
+          preempted.push({
+            taskId: existing.taskId,
+            pid: existing.pid,
+            scopes: existing.scopes,
+            reason: isHashDup ? 'duplicate_hash' : isIntentDup ? 'duplicate_intent' : 'scope_collision',
+          });
+          continue;
+        }
         if (pruned.length > 0) {
           writeStateAtomic(stateFile, { schemaVersion: 1, updatedAt: new Date(nowMs).toISOString(), tasks: alive });
         }
-        return {
-          ok: false,
-          code: 2,
-          reason: 'duplicate_intent',
-          conflict: existing,
-          overlap: metrics,
-          pruned,
-          message: formatConflictHeader(
-            existing,
-            `關鍵字高度重疊 ${(metrics.overlap * 100).toFixed(0)}% / Jaccard ${(metrics.jaccard * 100).toFixed(0)}%`
-          ),
-        };
-      }
-    }
-
-    // 2. 同倉檔案範圍衝突攔截
-    for (const existing of alive) {
-      if (existing.repo !== normRepo) continue;
-      const collisions = findScopeCollisions(normScopes, existing.scopes);
-      if (collisions.length > 0) {
-        if (pruned.length > 0) {
-          writeStateAtomic(stateFile, { schemaVersion: 1, updatedAt: new Date(nowMs).toISOString(), tasks: alive });
+        if (isHashDup) {
+          return {
+            ok: false,
+            code: 2,
+            reason: 'duplicate_hash',
+            conflict: existing,
+            pruned,
+            message: formatConflictHeader(existing, `雜湊重複 taskHash=${sig.taskHash}`),
+          };
+        }
+        if (isIntentDup) {
+          return {
+            ok: false,
+            code: 2,
+            reason: 'duplicate_intent',
+            conflict: existing,
+            overlap: metrics,
+            pruned,
+            message: formatConflictHeader(
+              existing,
+              `關鍵字高度重疊 ${(metrics.overlap * 100).toFixed(0)}% / Jaccard ${(metrics.jaccard * 100).toFixed(0)}%`
+            ),
+          };
         }
         return {
           ok: false,
@@ -310,9 +324,10 @@ export function claimTask({
             `目標範圍：${(existing.scopes || ['*']).join(', ')}），已中止以避免浪費額度`,
         };
       }
+      remaining.push(existing);
     }
 
-    // 3. 允許登記（同倉路徑完全隔離或不同倉庫）
+    // 3. 允許登記（同倉路徑完全隔離、不同倉庫，或已帶 --preempt 緊急熱修搶佔）
     const entry = {
       taskId: taskId || `task-${sig.taskHash.slice(0, 8)}-${nowMs.toString(36)}`,
       repo: normRepo,
@@ -322,17 +337,22 @@ export function claimTask({
       summary: String(task).trim().slice(0, 200),
       taskHash: sig.taskHash,
       keywords: sig.keywords,
+      preempted: preempted.length > 0,
       startedAt: new Date(nowMs).toISOString(),
       expiresAt: new Date(nowMs + ttlMs).toISOString(),
     };
-    alive.push(entry);
-    writeStateAtomic(stateFile, { schemaVersion: 1, updatedAt: new Date(nowMs).toISOString(), tasks: alive });
+    remaining.push(entry);
+    writeStateAtomic(stateFile, { schemaVersion: 1, updatedAt: new Date(nowMs).toISOString(), tasks: remaining });
+    const preemptNote = preempted.length > 0
+      ? `（緊急搶佔回收 ${preempted.length} 筆舊鎖：${preempted.map((p) => p.taskId).join(', ')}）`
+      : '';
     return {
       ok: true,
       code: 0,
       task: entry,
       pruned,
-      message: `已成功登記任務鎖 ${entry.taskId}（PID: ${entry.pid}，範圍: ${entry.scopes.join(', ')}）`,
+      preempted,
+      message: `已成功登記任務鎖 ${entry.taskId}（PID: ${entry.pid}，範圍: ${entry.scopes.join(', ')}）${preemptNote}`,
     };
   } finally {
     releaseMutex();
@@ -443,6 +463,7 @@ function main() {
       pid: getArg(argv, '--pid') ? Number(getArg(argv, '--pid')) : process.pid,
       taskId: getArg(argv, '--id') || null,
       owner: getArg(argv, '--owner') || 'agent',
+      preempt: argv.includes('--preempt'),
     });
     if (asJson) console.log(JSON.stringify(res));
     else (res.ok ? console.log : console.error)(res.message);
@@ -478,7 +499,8 @@ function main() {
     process.exit(0);
   }
 
-  console.error('用法：node scripts/task-dedup-lock.mjs <claim|release|status> [--repo <path>] [--task <text>] [--scopes <a,b>] [--id <taskId>] [--pid <pid>] [--state <path>] [--json]');
+  console.error('用法：node scripts/task-dedup-lock.mjs <claim|release|status> [--preempt] [--repo <path>] [--task <text>] [--scopes <a,b>] [--id <taskId>] [--pid <pid>] [--state <path>] [--json]');
+  console.error('豁免：純只讀查詢（status/讀檔）與 .ai/release-hold.json 狀態切換免登記去重鎖。');
   process.exit(1);
 }
 
