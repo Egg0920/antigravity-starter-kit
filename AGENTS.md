@@ -1,5 +1,9 @@
 # AI 跨視窗協作與開發治理規範
 
+> **🔒 開工前去重與範圍衝突鎖紅線（最高優先級）**：任何工作階段在讀取大量檔案或修改任何程式碼前，**第一步**必須執行 `node scripts/task-dedup-lock.mjs claim --repo <repo> --task "<摘要>" --scopes "<路徑前綴>"`（狀態持久化於 `.ai/active-tasks.json`，內建 PID 存活與 2 小時 TTL 殭屍鎖自動回收）。若回傳非零退出碼（`exit 2`，判定為重複提示詞/意圖或同倉檔案範圍重疊），**嚴禁繼續探索或改檔**，必須第一時間回覆中止原因（含啟動時間、PID、目標範圍）並結束對話；若同倉路徑完全互不重疊（例如 `src/app/` vs `scripts/`）則允許並行登記。任務正常完成或異常結束時必須執行 `node scripts/task-dedup-lock.mjs release` 清除登記。
+
+> **🤖 全天候自動續跑與免確認放行白名單（最高優先級）**：自動續跑（`scripts/auto-resume.mjs`）偵測 `.ai/HANDOFF.md`（`in_progress` / `paused_quota` / `blocked`）、`.ai/audit-checkpoint.json` 與 `.ai/resume-schedule.json` 的 `resetAt`，時間一到自動以乾淨新工作階段喚醒 `agy`（預設最省額度模型參數與免互動確認旗標）跳過已完成 Commit 接續執行。除非任務明確標註 `"requireManualConfirm": true`，否則預設 `autoApproveResume: true`，**以下操作免人工確認自動放行**：讀取斷點檔續跑、常規編譯與型別檢查、單元/整合/護欄測試、`git commit` 與 `git push origin main`、本機服務平滑重啟。**硬阻斷黑名單（任何模式嚴禁自動執行）**：`git push --force` / `-f`、清空正式庫（`DROP TABLE` / `TRUNCATE` / 無條件 `DELETE`）、高危刪除（`rm -rf /`、`~`、`*`）。佇列多筆任務依序推進，單一任務連續失敗超過 3 次自動轉為 `paused_manual` 避免空轉。
+
 與 [GEMINI.md](./GEMINI.md) 互補，提供跨 Agent 多視窗並行協作邊界與常用零 Token CLI 入口。核心鐵律、寫碼紀律與驗證規則請直接見 [GEMINI.md](./GEMINI.md)。
 
 ## 1. 常用零 Token CLI 入口
