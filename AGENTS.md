@@ -8,7 +8,7 @@
 
 ## 1. 常用零 Token CLI 入口
 - 全域維運：`npm run ops:status`｜`npm run ops:bootstrap -- --check`（DR 環境校驗與排程範本比對）｜`npm run ops:test-alert -- --dry-run`（告警通道實測）｜`npm run audit:all`｜`npm run audit:ui`（雙視窗零遮擋與零 Console/CSP 報錯實測）｜`npm run audit:gcp`（GCP 成本與現網唯讀稽核）｜`npm run git:status`｜`npm run scan:security`｜`npm run backup:db`（含 `PRAGMA integrity_check`、查詢級還原驗證與 30 天滾動清理）｜`npm run uptime:probe`（每 15 分鐘零 Token 外部存活探針）
-- 驗證與壓測：`npm run verify`（含 `check-guardrails` 與不變量守衛）｜`npm run verify:full`｜`npm run verify:rwd`｜`npm run test:prod`｜`npm run test:invariants`｜`npm run pipeline:gate`｜`npm run deploy:bg -- --service <project>`（Cloud Run 零停機藍綠切換＋`smokePaths`＋`--max-instances` 封頂）｜`npm run rollback:bg -- --service <project>`（一鍵秒級回滾至上一穩定版）
+- 驗證與壓測：`npm run verify`（含 `check-guardrails` 與不變量守衛）｜`npm run verify:full`｜`npm run verify:rwd`｜`npm run test:prod`｜`npm run test:invariants`｜`npm run pipeline:gate`｜`npm run deploy:bg -- --service <project>`（Cloud Run 零停機藍綠切換＋`smokePaths`＋`--max-instances` 封頂）｜`npm run rollback:bg -- --service <project>`（一鍵秒級回滾至上一穩定版）｜`node scripts/auto-bluegreen-release.mjs [--dry-run] [--force-repo <name>]`（每日 07:00/19:00 自動藍綠排程）
 - 自動改寫與守門修復：`npm run codemod:dry`｜`npm run codemod:apply`｜`npm run verify:fix`（零 Token AST 腳本，對應 `codemod-baseline.mjs` 與 `check-guardrails.mjs --fix`）｜`npm run hooks:install`
 - 專案開案與審計：`npm run new:project`｜`npm run review:prep`｜`npm run review:packet`（零 Token 打包 Diff＋不變量狀態並複製剪貼簿）
 
@@ -57,6 +57,7 @@
 1. **Schema 只增不刪（Additive-only）**：持久化資料與 SQLite Schema 嚴守只增不刪相容紀律，**禁止直接刪除或重命名既有欄位與資料表**（新增欄位須附預設值或允許 `NULL`），確保舊版 Revision 與本機產物快照隨時可無縫回滾。
 2. **藍綠發版與外部存活**：Cloud Run 正式發版使用 `npm run deploy:bg -- --service <project>`（以 `--no-traffic --tag candidate` 探測通過才切流量，失敗保留藍版並寫入 `needs_human`）；線上公開站點由 `npm run uptime:probe` 定期零 Token 探測（連續 2 次失敗才去重告警）。
 3. **部署正式版後自動清理本機測試進程**：凡執行正式環境部署（`deploy:bg` / Cloud Run 推版）且線上全端驗收（`audit:live` / `audit:ui`）通過後，必須自動終止本次任務為了預覽或驗收而啟動的本機暫存 HTTP/Next.js 測試伺服器進程（並確認對應 Port 已釋放），僅保留系統常駐 LaunchAgent 服務，嚴禁將暫存測試伺服器遺留在背景佔用記憶體。
+4. **每日 07:00 / 19:00 自動檢測與藍綠發版排程（`scripts/auto-bluegreen-release.mjs`）**：透過 `scripts/launchd/com.craftlab.auto-bluegreen-release.plist` 範本定時觸發（動態解析 Node 路徑），內建 `.ai/auto-release.lock` 防重入鎖（含 `isPidAlive` 死鎖回收）與 Telegram 總結戰報。對 `workspace-registry.json` 中可部署 `active-cloud` 站點檢測差異，通過**三重安全防撞跳過條件**（無 `.ai/active-tasks.json` 活躍任務或 `.ai/resume-schedule.json` `pending` 續跑任務、工作區乾淨且已推送 `origin/main`、未列入 `.ai/release-hold.json` 暫緩清單）且領先線上版本者，依序執行 `tsc`/`build` → `deploy:bg` → 線上驗收（帶 `GATE_AUDIT_BYPASS_TOKEN`）→ 釋放預覽埠（保護 `3000` Bot 埠），並自動更新 `release-status.json`（及若存在的 `docs/RELEASE_LOG.md`）執行 `git commit` 與 `git push origin main`。
 
 ### 5.6 UI、CSP 與表單雙視窗零報錯驗收紅線
 - 凡涉及 UI 元件、CSP 設定或表單互動異動，上線前除線上端點審計外，必須通過桌面 `1440×900` 與手機 `390×844` 雙視窗零遮擋（固定底部欄與懸浮元件碰撞面積 `0 px²`）及零 `console.error`／`pageerror`／CSP 違規驗收，**嚴禁僅憑 Mock 測試或 Honeypot 200 判定 PASS**（標準指令 `npm run audit:ui`，詳見 [.ai/ENGINEERING_GUARDRAILS.md](./.ai/ENGINEERING_GUARDRAILS.md)）。

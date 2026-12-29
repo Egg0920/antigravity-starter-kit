@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.craftlab.auto-bluegreen-release</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>/bin/zsh</string>
+        <string>-lc</string>
+        <string>NODE_BIN="$(command -v node || true)"; if [ -z "$NODE_BIN" ]; then NODE_BIN="$(ls -1 "$HOME"/.nvm/versions/node/*/bin/node 2&gt;/dev/null | sort -V | tail -n 1)"; fi; if [ -z "$NODE_BIN" ] &amp;&amp; [ -x /opt/homebrew/bin/node ]; then NODE_BIN="/opt/homebrew/bin/node"; fi; if [ -z "$NODE_BIN" ] &amp;&amp; [ -x /usr/local/bin/node ]; then NODE_BIN="/usr/local/bin/node"; fi; if [ -z "$NODE_BIN" ]; then echo "[auto-bluegreen-release] 找不到可用的 node 執行檔" &gt;&amp;2; exit 127; fi; exec "$NODE_BIN" "__WORKSPACE_ROOT__/scripts/auto-bluegreen-release.mjs"</string>
+    </array>
+    <key>WorkingDirectory</key>
+    <string>__WORKSPACE_ROOT__</string>
+    <key>StartCalendarInterval</key>
+    <array>
+        <dict>
+            <key>Hour</key>
+            <integer>7</integer>
+            <key>Minute</key>
+            <integer>0</integer>
+        </dict>
+        <dict>
+            <key>Hour</key>
+            <integer>19</integer>
+            <key>Minute</key>
+            <integer>0</integer>
+        </dict>
+    </array>
+    <key>RunAtLoad</key>
+    <false/>
+    <key>ProcessType</key>
+    <string>Background</string>
+    <key>StandardOutPath</key>
+    <string>__WORKSPACE_ROOT__/logs/auto-bluegreen-release.log</string>
+    <key>StandardErrorPath</key>
+    <string>__WORKSPACE_ROOT__/logs/auto-bluegreen-release.log</string>
+    <key>EnvironmentVariables</key>
+    <dict>
+        <key>TZ</key>
+        <string>Asia/Taipei</string>
+        <key>PATH</key>
+        <string>/opt/homebrew/bin:/opt/homebrew/share/google-cloud-sdk/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+        <key>HOME</key>
+        <string>__HOME__</string>
+    </dict>
+</dict>
+</plist>
