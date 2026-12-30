@@ -73,3 +73,24 @@
 
 ## 6. 驗證
 詳見 [GEMINI.md §3 驗證](./GEMINI.md#3-驗證)。
+
+<!-- AGY_MODELS_START -->
+### 自動同步模型選用矩陣（單一真相來源：`.ai/agy-models.json`，更新：2026-12-30，來源：`api_direct`）
+
+| 序 | 模型名稱 | 邏輯 ID | 思考層級 | 定位標籤 |
+| :--- | :--- | :--- | :--- | :--- |
+| 1 | Gemini 4 Carbon | `gemini-4-carbon` | LOW / MEDIUM / HIGH | 預設推薦 · High/Med/Low |
+| 2 | Gemini 4 Neon | `gemini-4-neon` | LOW / MEDIUM / HIGH / XHIGH | XHigh/High/Med/Low |
+| 3 | Gemini 4 Hydrogen | `gemini-4-hydrogen` | LOW / MEDIUM / HIGH / XHIGH | XHigh/High/Med/Low |
+| 4 | Gemini 4 Argon | `gemini-4-argon` | LOW / MEDIUM / HIGH | High/Med/Low |
+| 5 | Gemini 4 Hydrogen (Orchestrator) | `gemini-4-hydrogen-orchestrator` | Auto | 多代理統籌 |
+| 6 | Claude Opus 5.5 | `claude-opus-5-5` | LOW / MEDIUM / HIGH / MAX | Max/High/Med/Low |
+| 7 | Claude Sonnet 5.5 | `claude-sonnet-5-5` | LOW / MEDIUM / HIGH / MAX | Max/High/Med/Low |
+
+**抽象角色自動映射（`roles`）**：
+- 架構審計 / 紅隊審查 (`architect_audit`) → Claude Opus 5.5 (`claude-opus-5-5`)
+- 重型開發 / 跨模組重構 (`heavy_dev`) → Gemini 4 Neon (`gemini-4-neon`)
+- 日常微批次 / 快速修改 (`daily_micro_batch`) → Gemini 4 Carbon (`gemini-4-carbon`)
+- 多代理統籌 (`orchestrator`) → Gemini 4 Hydrogen (Orchestrator) (`gemini-4-hydrogen-orchestrator`)
+- 備援深度推理 (`fallback_reasoning`) → Claude Sonnet 5.5 (`claude-sonnet-5-5`)
+<!-- AGY_MODELS_END -->
